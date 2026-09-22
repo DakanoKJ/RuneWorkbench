@@ -1,0 +1,16 @@
+{
+    "name": "RuneWorkbench.MR",
+    "rootNamespace": "RuneWorkbench.MR",
+    "references": [
+        "RuneWorkbench.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

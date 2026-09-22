@@ -1,0 +1,104 @@
+# Технический стек — Rune Workbench (MR)
+
+## Платформа и движок
+
+| Компонент | Технология | Примечание |
+|---|---|---|
+| Целевое устройство | Meta Quest 3 | color passthrough + Depth API — обязательные требования |
+| Движок | **Unity 6 (6000.6.0f1)** | минимум для Meta XR SDK — 6000.0.66f2, рекомендуется 6.1+ |
+| Render Pipeline | URP (Universal Render Pipeline) | Built-in просядет по FPS при одновременной работе MRUK + Depth API |
+| Color Space | Linear | требование Meta XR SDK |
+| Платформа сборки | Android | Min API **29**, Scripting Backend: **IL2CPP**, Target Architecture: **ARM64** |
+
+## MR-специфичные SDK
+
+| SDK/API | Назначение |
+|---|---|
+| **Unity OpenXR Plugin** | XR-провайдер. На Unity 6 + Meta XR SDK v74+ используется именно OpenXR; Oculus XR Plugin объявлен устаревшим |
+| **Meta XR All-in-One SDK** (`com.meta.xr.sdk.all`) | зонтичный пакет: Core, Interaction, Audio, Haptics, MRUK |
+| **Scene API / MRUK** (Mixed Reality Utility Kit) | сканирование комнаты, анкеры поверхностей (стол, пол, стены) |
+| **Passthrough API** | вывод видео с камер устройства как фон сцены |
+| **Depth API** | occlusion — реальные объекты корректно перекрывают виртуальные |
+| **Meta XR Interaction SDK** | hand tracking, grab-жесты, рисование пальцем |
+
+### Про взаимодействие: один стек, без смешивания
+
+Изначально в стеке значился и XR Interaction Toolkit, и Meta Interaction SDK.
+**Решение: оставлен только Meta XR Interaction SDK.** Hand tracking здесь
+первичный и единственный способ ввода, а Meta Interaction SDK даёт готовые
+hand-grab и pinch-взаимодействия «из коробки». Параллельная работа двух
+систем взаимодействия на одних и тех же руках — источник конфликтов при
+захвате объектов, поэтому XRI из проекта исключён.
+
+### Установка пакетов
+
+В `Packages/manifest.json` прописан scoped registry Meta:
+
+```json
+"scopedRegistries": [
+  { "name": "Meta XR", "url": "https://npm.developer.oculus.com",
+    "scopes": ["com.meta.xr", "com.meta"] }
+]
+```
+
+После этого пакет `com.meta.xr.sdk.all` ставится через Package Manager →
+My Registries. Дальше — Meta XR Project Setup Tool, который сам исправит
+оставшиеся настройки проекта под Quest.
+
+## Алгоритмы
+
+| Задача | Решение |
+|---|---|
+| Распознавание нарисованных рун | **Dollar-1 Gesture Recognizer** — resample → rotate to indicative angle → scale to unit square → translate to origin → path distance между траекторией и эталоном |
+| Проекция жеста в 2D | траектория кончика пальца проецируется на **плоскость столешницы** (анкер Table из MRUK) — руны чертятся по плоскому столу |
+| Прогрессия сложности заказов | тиры сложности (`difficultyTier`) с постепенным открытием новых рецептов |
+
+## Среда разработки и тестирования
+
+Устройство — Quest 3, подключение только через **Meta Quest Link**. Отсюда
+порядок проверки:
+
+| Что проверяется | Где |
+|---|---|
+| Игровой цикл, заказы, счёт, алгоритм Dollar-1 | Unity Editor, плоская сцена, ввод мышью — без шлема |
+| Passthrough, hand tracking, MRUK | Editor Play Mode через Quest Link (живые данные комнаты со шлема) либо на симулированных данных комнаты MRUK |
+| Depth API / occlusion, реальный FPS | только сборка APK на устройство |
+
+Ключевое следствие для архитектуры: игровая логика вынесена в сборку без
+зависимостей от Meta SDK, чтобы основная часть работы отлаживалась в Editor,
+а не итерациями через Link и билды.
+
+## Структура сборок (assembly definitions)
+
+| Сборка | Содержит | Зависит от Meta SDK |
+|---|---|---|
+| `RuneWorkbench.Core` | Data Layer, OrderManager, ScoreManager, CraftingValidator, Dollar-1 | **нет** |
+| `RuneWorkbench.MR` | IngredientSpawner (MRUK), hand tracking, ввод траектории, Depth API | да |
+| `RuneWorkbench.Editor` | RuneRecorder и прочие editor-утилиты | нет |
+| `RuneWorkbench.Tests.EditMode` | юнит-тесты логики и распознавания | нет |
+
+## Версионирование
+
+| Инструмент | Зачем |
+|---|---|
+| Git | базовый контроль версий |
+| **Git LFS** | обязателен — без него бинарные ассеты Unity (текстуры, модели, звук) раздувают репозиторий |
+
+Файлы под LFS: `*.psd *.png *.fbx *.mp4 *.wav *.mp3 *.tga *.unitypackage`
+
+## Чеклист настройки окружения
+
+1. Unity 6 (6000.6.0f1), шаблон **Universal 3D** (URP) — выполнено
+2. Player Settings → Android: Min API 29, IL2CPP, ARM64, Linear — выполнено
+3. `Packages/manifest.json` → scoped registry Meta — выполнено
+4. Package Manager → My Registries → установить **Meta XR All-in-One SDK**
+5. Project Settings → XR Plug-in Management → Android → **OpenXR** + Meta XR feature set
+6. Meta XR Project Setup Tool → применить все рекомендации
+7. Meta Quest Developer Hub — Developer Mode на устройстве, Quest Link для Play Mode
+
+## Почему именно этот стек (для обоснования в курсовой)
+
+- **Quest 3** — единственный доступный consumer-шлем с полноценным цветным passthrough и Depth API одновременно, что и делает возможным настоящий MR (а не просто AR-оверлей)
+- **Unity 6 + OpenXR** — актуальный поддерживаемый путь: Meta XR SDK v74+ работает через OpenXR, а Oculus XR Plugin (и связка с Unity 2022 LTS) объявлен устаревшим, то есть выбор 2022.3 означал бы старт проекта на закрывающейся ветке
+- **URP** — компромисс между визуальным качеством и производительностью мобильного чипа Quest
+- **Dollar-1** — простой, хорошо документированный алгоритм; даёт материал для содержательной исследовательской главы (точность/порог распознавания) без избыточной сложности реализации
