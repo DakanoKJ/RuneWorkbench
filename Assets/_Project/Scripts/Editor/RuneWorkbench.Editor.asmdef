@@ -3,7 +3,10 @@
     "rootNamespace": "RuneWorkbench.Editor",
     "references": [
         "RuneWorkbench.Core",
-        "RuneWorkbench.Debug"
+        "RuneWorkbench.Debug",
+        "RuneWorkbench.MR",
+        "Oculus.VR",
+        "meta.xr.mrutilitykit"
     ],
     "includePlatforms": [
         "Editor"

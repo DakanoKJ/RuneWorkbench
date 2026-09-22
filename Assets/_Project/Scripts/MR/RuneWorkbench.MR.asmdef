@@ -2,7 +2,9 @@
     "name": "RuneWorkbench.MR",
     "rootNamespace": "RuneWorkbench.MR",
     "references": [
-        "RuneWorkbench.Core"
+        "RuneWorkbench.Core",
+        "Oculus.VR",
+        "meta.xr.mrutilitykit"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
