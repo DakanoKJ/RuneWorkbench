@@ -23,11 +23,20 @@ namespace RuneWorkbench.Tests
             return balance;
         }
 
-        public RuneData Rune(string id)
+        public RuneData Rune(string id, IReadOnlyList<Vector2> stroke = null, float threshold = 0.8f,
+            bool rotationInvariant = true)
         {
             RuneData rune = Track(ScriptableObject.CreateInstance<RuneData>());
             rune.id = id;
             rune.displayName = id;
+            rune.recognitionThreshold = threshold;
+            rune.rotationInvariant = rotationInvariant;
+
+            if (stroke != null)
+            {
+                rune.strokePoints.AddRange(stroke);
+            }
+
             return rune;
         }
 

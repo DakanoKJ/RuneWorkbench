@@ -19,5 +19,9 @@ namespace RuneWorkbench.Core.Data
         [Tooltip("Минимальная оценка схожести Dollar-1, при которой руна считается распознанной")]
         [Range(0f, 1f)]
         public float recognitionThreshold = 0.8f;
+
+        [Tooltip("Руну можно чертить под любым углом к столу. Снять галочку, если " +
+                 "ориентация руны важна и повёрнутый вариант должен считаться другим символом")]
+        public bool rotationInvariant = true;
     }
 }

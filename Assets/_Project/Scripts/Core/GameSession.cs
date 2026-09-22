@@ -3,6 +3,7 @@ using RuneWorkbench.Core.Common;
 using RuneWorkbench.Core.Crafting;
 using RuneWorkbench.Core.Data;
 using RuneWorkbench.Core.Orders;
+using RuneWorkbench.Core.Runes;
 using RuneWorkbench.Core.Scoring;
 using UnityEngine;
 
@@ -17,6 +18,7 @@ namespace RuneWorkbench.Core
     {
         [SerializeField] private GameBalanceData balance;
         [SerializeField] private List<RecipeData> recipes = new List<RecipeData>();
+        [SerializeField] private List<RuneData> runes = new List<RuneData>();
 
         [Header("Отладка")]
         [Tooltip("Фиксированное зерно даёт одинаковую последовательность заказов между запусками")]
@@ -27,6 +29,7 @@ namespace RuneWorkbench.Core
         public OrderManager Orders { get; private set; }
         public ScoreManager Score { get; private set; }
         public CraftingValidator Crafting { get; private set; }
+        public RuneRecognizer Recognizer { get; private set; }
 
         private void Awake()
         {
@@ -37,6 +40,7 @@ namespace RuneWorkbench.Core
             Score = new ScoreManager(balance);
             Orders = new OrderManager(recipes, balance, random);
             Crafting = new CraftingValidator(Orders, Score);
+            Recognizer = new RuneRecognizer(runes);
 
             Score.GameOver += HandleGameOver;
         }
@@ -77,6 +81,23 @@ namespace RuneWorkbench.Core
         public CraftOutcome SubmitCraft(RuneData rune, IReadOnlyList<IngredientData> placedIngredients)
         {
             return Crafting.Submit(new CraftAttempt(rune, placedIngredients));
+        }
+
+        /// <summary>
+        /// Полный путь крафта: траектория пальца на плоскости стола сначала
+        /// распознаётся, потом сверяется с заказом. Нераспознанный штрих не
+        /// доходит до валидатора и заказ не проваливает — игрок просто
+        /// начертил неразборчиво и может повторить.
+        /// </summary>
+        public CraftOutcome SubmitStroke(IReadOnlyList<Vector2> stroke, IReadOnlyList<IngredientData> placedIngredients)
+        {
+            RuneRecognitionResult recognition = Recognizer.Recognize(stroke);
+            if (!recognition.IsRecognized)
+            {
+                return CraftOutcome.RuneNotRecognized;
+            }
+
+            return SubmitCraft(recognition.Rune, placedIngredients);
         }
 
         private void HandleGameOver()

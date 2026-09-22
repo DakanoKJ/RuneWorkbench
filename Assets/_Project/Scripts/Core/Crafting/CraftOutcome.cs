@@ -12,6 +12,12 @@ namespace RuneWorkbench.Core.Crafting
         WrongIngredients = 2,
 
         /// <summary>Крафтить нечего — активного заказа нет.</summary>
-        NoActiveOrder = 3
+        NoActiveOrder = 3,
+
+        /// <summary>
+        /// Штрих не опознан ни как одна руна. Заказ не проваливается:
+        /// неразборчивый почерк — не то же самое, что выбор не той руны.
+        /// </summary>
+        RuneNotRecognized = 4
     }
 }
