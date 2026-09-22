@@ -17,12 +17,12 @@ namespace RuneWorkbench.Editor
     /// </summary>
     public static class DemoContentGenerator
     {
-        private const string DataRoot = "Assets/_Project/Data";
+        public const string DataRoot = "Assets/_Project/Data";
         private const string ScenePath = "Assets/_Project/Scenes/Debug_Workbench.unity";
 
-        private const string BalancePath = DataRoot + "/GameBalance.asset";
+        public const string BalancePath = DataRoot + "/GameBalance.asset";
 
-        private static readonly string[] IngredientPaths =
+        public static readonly string[] IngredientPaths =
         {
             DataRoot + "/Ingredients/herb.asset",
             DataRoot + "/Ingredients/crystal.asset",
@@ -30,14 +30,14 @@ namespace RuneWorkbench.Editor
             DataRoot + "/Ingredients/coal.asset"
         };
 
-        private static readonly string[] RunePaths =
+        public static readonly string[] RunePaths =
         {
             DataRoot + "/Runes/sowilo.asset",
             DataRoot + "/Runes/kenaz.asset",
             DataRoot + "/Runes/thurisaz.asset"
         };
 
-        private static readonly string[] RecipePaths =
+        public static readonly string[] RecipePaths =
         {
             DataRoot + "/Recipes/amulet.asset",
             DataRoot + "/Recipes/torch.asset",
@@ -53,7 +53,8 @@ namespace RuneWorkbench.Editor
             Debug.Log("Отладочный стенд собран: " + ScenePath);
         }
 
-        private static void CreateAssets()
+        /// <summary>Создаёт пробные ассеты, если их ещё нет. Нужен и отладочному стенду, и MR-сцене.</summary>
+        public static void CreateAssets()
         {
             GameBalanceData balance = GetOrCreate<GameBalanceData>(BalancePath);
             balance.startingReputation = 3;
@@ -116,7 +117,7 @@ namespace RuneWorkbench.Editor
             EditorSceneManager.SaveScene(scene, ScenePath);
         }
 
-        private static T[] LoadAll<T>(string[] paths) where T : Object
+        public static T[] LoadAll<T>(string[] paths) where T : Object
         {
             T[] result = new T[paths.Length];
             for (int i = 0; i < paths.Length; i++)
@@ -131,7 +132,7 @@ namespace RuneWorkbench.Editor
             return result;
         }
 
-        private static void FillArray<T>(SerializedProperty property, T[] values) where T : Object
+        public static void FillArray<T>(SerializedProperty property, T[] values) where T : Object
         {
             property.arraySize = values.Length;
             for (int i = 0; i < values.Length; i++)

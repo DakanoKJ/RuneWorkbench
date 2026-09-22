@@ -1,3 +1,7 @@
+using Meta.XR.MRUtilityKit;
+using RuneWorkbench.Core;
+using RuneWorkbench.Core.Data;
+using RuneWorkbench.MR;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -49,9 +53,12 @@ namespace RuneWorkbench.Editor
             rig.name = "OVRCameraRig";
 
             ConfigurePassthrough(rig);
-            AttachHand(rig, "TrackingSpace/LeftHandAnchor", handPrefab, HandLeft, "LeftHand");
-            AttachHand(rig, "TrackingSpace/RightHandAnchor", handPrefab, HandRight, "RightHand");
-            CreateReferenceObject();
+            GameObject leftHand = AttachHand(rig, "TrackingSpace/LeftHandAnchor", handPrefab, HandLeft, "LeftHand");
+            GameObject rightHand = AttachHand(rig, "TrackingSpace/RightHandAnchor", handPrefab, HandRight, "RightHand");
+
+            DemoContentGenerator.CreateAssets();
+            CreateMruk();
+            CreateGameplay(leftHand, rightHand);
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -112,13 +119,13 @@ namespace RuneWorkbench.Editor
             }
         }
 
-        private static void AttachHand(GameObject rig, string anchorPath, GameObject handPrefab, int handType, string name)
+        private static GameObject AttachHand(GameObject rig, string anchorPath, GameObject handPrefab, int handType, string name)
         {
             Transform anchor = rig.transform.Find(anchorPath);
             if (anchor == null)
             {
                 Debug.LogWarning("Не найден анкер " + anchorPath);
-                return;
+                return null;
             }
 
             GameObject hand = (GameObject)PrefabUtility.InstantiatePrefab(handPrefab, anchor);
@@ -129,31 +136,105 @@ namespace RuneWorkbench.Editor
             SetEnumField(hand, "OVRHand", "HandType", handType);
             SetEnumField(hand, "OVRSkeleton", "_skeletonType", handType);
             SetEnumField(hand, "OVRMesh", "_meshType", handType);
+
+            return hand;
+        }
+
+        /// <summary>MRUK со стандартными настройками: комната грузится с устройства при старте.</summary>
+        private static void CreateMruk()
+        {
+            GameObject mruk = new GameObject("MRUK");
+            mruk.AddComponent<MRUK>();
         }
 
         /// <summary>
-        /// Куб на расстоянии вытянутой руки, на высоте стола — сразу видно,
-        /// что трекинг живой, масштаб верный и начало координат на полу.
-        /// Материал задаётся явно: примитив из кода получает материал
-        /// встроенного пайплайна, который в URP не отрисуется.
+        /// Игровая часть: сессия и мост к ней, спавн ингредиентов по комнате
+        /// и черчение руны пальцем по столешнице.
         /// </summary>
-        private static void CreateReferenceObject()
+        private static void CreateGameplay(GameObject leftHand, GameObject rightHand)
         {
-            GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            cube.name = "Ориентир";
-            cube.transform.position = new Vector3(0f, 1.1f, 0.5f);
-            cube.transform.localScale = Vector3.one * 0.15f;
+            GameBalanceData balance = AssetDatabase.LoadAssetAtPath<GameBalanceData>(DemoContentGenerator.BalancePath);
+            RecipeData[] recipes = DemoContentGenerator.LoadAll<RecipeData>(DemoContentGenerator.RecipePaths);
+            RuneData[] runes = DemoContentGenerator.LoadAll<RuneData>(DemoContentGenerator.RunePaths);
+            IngredientData[] ingredients = DemoContentGenerator.LoadAll<IngredientData>(DemoContentGenerator.IngredientPaths);
 
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null)
+            GameObject mrRoot = new GameObject("MR");
+            RoomSurfaces surfaces = mrRoot.AddComponent<RoomSurfaces>();
+            HandTips tips = mrRoot.AddComponent<HandTips>();
+            IngredientSpawner spawner = mrRoot.AddComponent<IngredientSpawner>();
+            TableStrokeInput strokeInput = mrRoot.AddComponent<TableStrokeInput>();
+
+            GameObject gameRoot = new GameObject("Game");
+            GameSession session = gameRoot.AddComponent<GameSession>();
+            MrGameBridge bridge = gameRoot.AddComponent<MrGameBridge>();
+
+            LineRenderer trail = CreateTrail(mrRoot);
+
+            SerializedObject tipsObject = new SerializedObject(tips);
+            SetReference(tipsObject, "leftHand", FindComponent(leftHand, "OVRHand"));
+            SetReference(tipsObject, "rightHand", FindComponent(rightHand, "OVRHand"));
+            SetReference(tipsObject, "leftSkeleton", FindComponent(leftHand, "OVRSkeleton"));
+            SetReference(tipsObject, "rightSkeleton", FindComponent(rightHand, "OVRSkeleton"));
+            tipsObject.ApplyModifiedPropertiesWithoutUndo();
+
+            SerializedObject spawnerObject = new SerializedObject(spawner);
+            SetReference(spawnerObject, "room", surfaces);
+            SetReference(spawnerObject, "hands", tips);
+            DemoContentGenerator.FillArray(spawnerObject.FindProperty("catalogue"), ingredients);
+            spawnerObject.ApplyModifiedPropertiesWithoutUndo();
+
+            SerializedObject strokeObject = new SerializedObject(strokeInput);
+            SetReference(strokeObject, "room", surfaces);
+            SetReference(strokeObject, "hands", tips);
+            SetReference(strokeObject, "trail", trail);
+            strokeObject.ApplyModifiedPropertiesWithoutUndo();
+
+            SerializedObject sessionObject = new SerializedObject(session);
+            SetReference(sessionObject, "balance", balance);
+            DemoContentGenerator.FillArray(sessionObject.FindProperty("recipes"), recipes);
+            DemoContentGenerator.FillArray(sessionObject.FindProperty("runes"), runes);
+            sessionObject.ApplyModifiedPropertiesWithoutUndo();
+
+            SerializedObject bridgeObject = new SerializedObject(bridge);
+            SetReference(bridgeObject, "spawner", spawner);
+            SetReference(bridgeObject, "strokeInput", strokeInput);
+            bridgeObject.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>След за пальцем: без него не видно, что именно начерчено на столе.</summary>
+        private static LineRenderer CreateTrail(GameObject parent)
+        {
+            GameObject trailObject = new GameObject("StrokeTrail");
+            trailObject.transform.SetParent(parent.transform, false);
+
+            LineRenderer line = trailObject.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 0;
+            line.startWidth = 0.004f;
+            line.endWidth = 0.004f;
+            line.numCapVertices = 4;
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader != null)
             {
-                Debug.LogWarning("Не найден шейдер URP — куб может не отрисоваться");
+                Material material = new Material(shader);
+                material.color = new Color(0.45f, 0.85f, 1f);
+                line.sharedMaterial = material;
+            }
+
+            return line;
+        }
+
+        private static void SetReference(SerializedObject serialized, string fieldName, Object value)
+        {
+            SerializedProperty property = serialized.FindProperty(fieldName);
+            if (property == null)
+            {
+                Debug.LogWarning("Не найдено поле " + fieldName);
                 return;
             }
 
-            Material material = new Material(shader);
-            material.color = new Color(0.35f, 0.75f, 1f);
-            cube.GetComponent<Renderer>().sharedMaterial = material;
+            property.objectReferenceValue = value;
         }
 
         private static void CreateLight()
