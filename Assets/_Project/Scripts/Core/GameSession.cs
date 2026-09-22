@@ -31,8 +31,23 @@ namespace RuneWorkbench.Core
         public CraftingValidator Crafting { get; private set; }
         public RuneRecognizer Recognizer { get; private set; }
 
+        /// <summary>Сессия не настроена — работать нечем, но и падать каскадом незачем.</summary>
+        public bool IsConfigured
+        {
+            get { return Orders != null; }
+        }
+
         private void Awake()
         {
+            if (balance == null || recipes.Count == 0)
+            {
+                Debug.LogErrorFormat(this,
+                    "GameSession на объекте {0} не настроена: {1}. Соберите стенд через меню Rune Workbench",
+                    name,
+                    balance == null ? "не задан GameBalanceData" : "пуст список рецептов");
+                return;
+            }
+
             IRandomSource random = useFixedSeed
                 ? new SystemRandomSource(randomSeed)
                 : (IRandomSource)new SystemRandomSource();
@@ -71,7 +86,10 @@ namespace RuneWorkbench.Core
 
         public void Begin()
         {
-            Orders.Begin();
+            if (IsConfigured)
+            {
+                Orders.Begin();
+            }
         }
 
         /// <summary>

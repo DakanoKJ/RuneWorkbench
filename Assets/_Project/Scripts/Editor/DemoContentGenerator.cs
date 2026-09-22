@@ -20,43 +20,82 @@ namespace RuneWorkbench.Editor
         private const string DataRoot = "Assets/_Project/Data";
         private const string ScenePath = "Assets/_Project/Scenes/Debug_Workbench.unity";
 
+        private const string BalancePath = DataRoot + "/GameBalance.asset";
+
+        private static readonly string[] IngredientPaths =
+        {
+            DataRoot + "/Ingredients/herb.asset",
+            DataRoot + "/Ingredients/crystal.asset",
+            DataRoot + "/Ingredients/feather.asset",
+            DataRoot + "/Ingredients/coal.asset"
+        };
+
+        private static readonly string[] RunePaths =
+        {
+            DataRoot + "/Runes/sowilo.asset",
+            DataRoot + "/Runes/kenaz.asset",
+            DataRoot + "/Runes/thurisaz.asset"
+        };
+
+        private static readonly string[] RecipePaths =
+        {
+            DataRoot + "/Recipes/amulet.asset",
+            DataRoot + "/Recipes/torch.asset",
+            DataRoot + "/Recipes/ward.asset"
+        };
+
         [MenuItem("Rune Workbench/Создать отладочный стенд")]
         public static void Generate()
         {
-            GameBalanceData balance = CreateBalance();
-
-            IngredientData herb = CreateIngredient("herb", "Трава", IngredientRarity.Common);
-            IngredientData crystal = CreateIngredient("crystal", "Кристалл", IngredientRarity.Rare);
-            IngredientData feather = CreateIngredient("feather", "Перо", IngredientRarity.Uncommon);
-            IngredientData coal = CreateIngredient("coal", "Уголь", IngredientRarity.Common);
-
-            RuneData circle = CreateRune("sowilo", "Соулу", Circle(60f), 0.82f);
-            RuneData corner = CreateRune("kenaz", "Кеназ", Corner(70f), 0.82f);
-            RuneData triangle = CreateRune("thurisaz", "Турисаз", Triangle(80f), 0.82f);
-
-            List<RecipeData> recipes = new List<RecipeData>
-            {
-                CreateRecipe("amulet", "Амулет света", circle, 0, 90f, 15,
-                    Need(herb, 2), Need(crystal, 1)),
-                CreateRecipe("torch", "Вечный факел", corner, 0, 75f, 20,
-                    Need(coal, 2), Need(feather, 1)),
-                CreateRecipe("ward", "Оберег странника", triangle, 1, 60f, 35,
-                    Need(crystal, 2), Need(feather, 1), Need(herb, 1))
-            };
-
-            List<RuneData> runes = new List<RuneData> { circle, corner, triangle };
-            List<IngredientData> palette = new List<IngredientData> { herb, crystal, feather, coal };
-
-            AssetDatabase.SaveAssets();
-            CreateScene(balance, recipes, runes, palette);
+            CreateAssets();
+            CreateScene();
 
             Debug.Log("Отладочный стенд собран: " + ScenePath);
         }
 
-        private static void CreateScene(GameBalanceData balance, List<RecipeData> recipes,
-            List<RuneData> runes, List<IngredientData> palette)
+        private static void CreateAssets()
+        {
+            GameBalanceData balance = GetOrCreate<GameBalanceData>(BalancePath);
+            balance.startingReputation = 3;
+            balance.reputationLossPerFailure = 1;
+            balance.finalCraftCurrencyThreshold = 100;
+            balance.ordersPerTier = 3;
+            balance.pauseBetweenOrders = 2f;
+            EditorUtility.SetDirty(balance);
+
+            IngredientData herb = Ingredient(IngredientPaths[0], "herb", "Трава", IngredientRarity.Common);
+            IngredientData crystal = Ingredient(IngredientPaths[1], "crystal", "Кристалл", IngredientRarity.Rare);
+            IngredientData feather = Ingredient(IngredientPaths[2], "feather", "Перо", IngredientRarity.Uncommon);
+            IngredientData coal = Ingredient(IngredientPaths[3], "coal", "Уголь", IngredientRarity.Common);
+
+            RuneData circle = Rune(RunePaths[0], "sowilo", "Соулу", Circle(60f));
+            RuneData corner = Rune(RunePaths[1], "kenaz", "Кеназ", Corner(70f));
+            RuneData triangle = Rune(RunePaths[2], "thurisaz", "Турисаз", Triangle(80f));
+
+            Recipe(RecipePaths[0], "amulet", "Амулет света", circle, 0, 90f, 15,
+                Need(herb, 2), Need(crystal, 1));
+            Recipe(RecipePaths[1], "torch", "Вечный факел", corner, 0, 75f, 20,
+                Need(coal, 2), Need(feather, 1));
+            Recipe(RecipePaths[2], "ward", "Оберег странника", triangle, 1, 60f, 35,
+                Need(crystal, 2), Need(feather, 1), Need(herb, 1));
+
+            AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>
+        /// Ассеты загружаются по путям уже после создания сцены: смена сцены
+        /// выгружает всё, что ни в ком не удерживается, и ссылки на только что
+        /// созданные объекты к моменту записи в сцену оказались бы мертвы —
+        /// сцена сохранила бы пустые поля.
+        /// </summary>
+        private static void CreateScene()
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+
+            GameBalanceData balance = AssetDatabase.LoadAssetAtPath<GameBalanceData>(BalancePath);
+            RecipeData[] recipes = LoadAll<RecipeData>(RecipePaths);
+            RuneData[] runes = LoadAll<RuneData>(RunePaths);
+            IngredientData[] palette = LoadAll<IngredientData>(IngredientPaths);
 
             GameObject root = new GameObject("Game");
             GameSession session = root.AddComponent<GameSession>();
@@ -64,17 +103,32 @@ namespace RuneWorkbench.Editor
 
             SerializedObject sessionObject = new SerializedObject(session);
             sessionObject.FindProperty("balance").objectReferenceValue = balance;
-            FillArray(sessionObject.FindProperty("recipes"), recipes.ToArray());
-            FillArray(sessionObject.FindProperty("runes"), runes.ToArray());
+            FillArray(sessionObject.FindProperty("recipes"), recipes);
+            FillArray(sessionObject.FindProperty("runes"), runes);
             sessionObject.FindProperty("useFixedSeed").boolValue = true;
             sessionObject.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject hudObject = new SerializedObject(hud);
-            FillArray(hudObject.FindProperty("palette"), palette.ToArray());
+            FillArray(hudObject.FindProperty("palette"), palette);
             hudObject.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
+        }
+
+        private static T[] LoadAll<T>(string[] paths) where T : Object
+        {
+            T[] result = new T[paths.Length];
+            for (int i = 0; i < paths.Length; i++)
+            {
+                result[i] = AssetDatabase.LoadAssetAtPath<T>(paths[i]);
+                if (result[i] == null)
+                {
+                    Debug.LogError("Не найден ассет: " + paths[i]);
+                }
+            }
+
+            return result;
         }
 
         private static void FillArray<T>(SerializedProperty property, T[] values) where T : Object
@@ -86,21 +140,9 @@ namespace RuneWorkbench.Editor
             }
         }
 
-        private static GameBalanceData CreateBalance()
+        private static IngredientData Ingredient(string path, string id, string displayName, IngredientRarity rarity)
         {
-            GameBalanceData balance = CreateAsset<GameBalanceData>(DataRoot + "/GameBalance.asset");
-            balance.startingReputation = 3;
-            balance.reputationLossPerFailure = 1;
-            balance.finalCraftCurrencyThreshold = 100;
-            balance.ordersPerTier = 3;
-            balance.pauseBetweenOrders = 2f;
-            EditorUtility.SetDirty(balance);
-            return balance;
-        }
-
-        private static IngredientData CreateIngredient(string id, string displayName, IngredientRarity rarity)
-        {
-            IngredientData ingredient = CreateAsset<IngredientData>(DataRoot + "/Ingredients/" + id + ".asset");
+            IngredientData ingredient = GetOrCreate<IngredientData>(path);
             ingredient.id = id;
             ingredient.displayName = displayName;
             ingredient.rarity = rarity;
@@ -108,12 +150,12 @@ namespace RuneWorkbench.Editor
             return ingredient;
         }
 
-        private static RuneData CreateRune(string id, string displayName, List<Vector2> stroke, float threshold)
+        private static RuneData Rune(string path, string id, string displayName, List<Vector2> stroke)
         {
-            RuneData rune = CreateAsset<RuneData>(DataRoot + "/Runes/" + id + ".asset");
+            RuneData rune = GetOrCreate<RuneData>(path);
             rune.id = id;
             rune.displayName = displayName;
-            rune.recognitionThreshold = threshold;
+            rune.recognitionThreshold = 0.82f;
             rune.rotationInvariant = true;
             rune.strokePoints.Clear();
             rune.strokePoints.AddRange(stroke);
@@ -121,10 +163,10 @@ namespace RuneWorkbench.Editor
             return rune;
         }
 
-        private static RecipeData CreateRecipe(string id, string displayName, RuneData rune, int tier,
+        private static void Recipe(string path, string id, string displayName, RuneData rune, int tier,
             float timeLimit, int reward, params IngredientRequirement[] requirements)
         {
-            RecipeData recipe = CreateAsset<RecipeData>(DataRoot + "/Recipes/" + id + ".asset");
+            RecipeData recipe = GetOrCreate<RecipeData>(path);
             recipe.id = id;
             recipe.displayName = displayName;
             recipe.requiredRune = rune;
@@ -134,7 +176,6 @@ namespace RuneWorkbench.Editor
             recipe.ingredients.Clear();
             recipe.ingredients.AddRange(requirements);
             EditorUtility.SetDirty(recipe);
-            return recipe;
         }
 
         private static IngredientRequirement Need(IngredientData ingredient, int count)
@@ -142,8 +183,8 @@ namespace RuneWorkbench.Editor
             return new IngredientRequirement { ingredient = ingredient, count = count };
         }
 
-        /// <summary>Переиспользует ассет, если он уже есть, чтобы ссылки в сцене не рвались при повторном запуске.</summary>
-        private static T CreateAsset<T>(string path) where T : ScriptableObject
+        /// <summary>Переиспользует ассет, если он уже есть, чтобы повторный запуск не плодил дубликаты.</summary>
+        private static T GetOrCreate<T>(string path) where T : ScriptableObject
         {
             T existing = AssetDatabase.LoadAssetAtPath<T>(path);
             if (existing != null)

@@ -41,6 +41,11 @@ namespace RuneWorkbench.Debugging
 
         private void Start()
         {
+            if (!_session.IsConfigured)
+            {
+                return;
+            }
+
             _session.Orders.OrderStarted += HandleOrderStarted;
             _session.Orders.OrderCompleted += HandleOrderCompleted;
             _session.Orders.OrderFailed += HandleOrderFailed;
@@ -51,7 +56,7 @@ namespace RuneWorkbench.Debugging
 
         private void OnDestroy()
         {
-            if (_session == null || _session.Orders == null)
+            if (_session == null || !_session.IsConfigured)
             {
                 return;
             }
@@ -66,6 +71,13 @@ namespace RuneWorkbench.Debugging
 
         private void OnGUI()
         {
+            if (!_session.IsConfigured)
+            {
+                GUI.Label(new Rect(20f, 20f, 600f, 40f),
+                    "GameSession не настроена — соберите стенд через меню Rune Workbench");
+                return;
+            }
+
             GUILayout.BeginArea(new Rect(10f, 10f, 320f, Screen.height - 20f), GUI.skin.box);
             DrawOrderPanel();
             GUILayout.Space(10f);
