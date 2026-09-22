@@ -22,6 +22,12 @@ namespace RuneWorkbench.Editor
         private const int HandLeft = 1;
         private const int HandRight = 2;
 
+        // OVRManager.TrackingOrigin: EyeLevel = 0, FloorLevel = 1
+        private const int TrackingOriginFloorLevel = 1;
+
+        // OVROverlay.OverlayType: None = 0, Underlay = 1, Overlay = 2
+        private const int OverlayTypeUnderlay = 1;
+
         [MenuItem("Rune Workbench/Создать MR-сцену")]
         public static void Generate()
         {
@@ -63,6 +69,16 @@ namespace RuneWorkbench.Editor
             {
                 SerializedObject managerObject = new SerializedObject(manager);
                 SetBool(managerObject, "isInsightPassthroughEnabled", true);
+
+                // В префабе начало координат — уровень глаз, и всё, что
+                // расставлено по высоте комнаты, оказывается над головой.
+                // Игре нужен пол: стол и предметы живут в координатах комнаты.
+                SerializedProperty origin = managerObject.FindProperty("_trackingOriginType");
+                if (origin != null)
+                {
+                    origin.enumValueIndex = TrackingOriginFloorLevel;
+                }
+
                 managerObject.ApplyModifiedPropertiesWithoutUndo();
             }
 
@@ -74,8 +90,7 @@ namespace RuneWorkbench.Editor
                 SerializedProperty overlayType = layerObject.FindProperty("overlayType");
                 if (overlayType != null)
                 {
-                    // OVROverlay.OverlayType.Underlay
-                    overlayType.enumValueIndex = 1;
+                    overlayType.enumValueIndex = OverlayTypeUnderlay;
                 }
 
                 layerObject.ApplyModifiedPropertiesWithoutUndo();
@@ -115,13 +130,29 @@ namespace RuneWorkbench.Editor
             SetEnumField(hand, "OVRMesh", "_meshType", handType);
         }
 
-        /// <summary>Куб на расстоянии вытянутой руки — сразу видно, что трекинг живой и масштаб верный.</summary>
+        /// <summary>
+        /// Куб на расстоянии вытянутой руки, на высоте стола — сразу видно,
+        /// что трекинг живой, масштаб верный и начало координат на полу.
+        /// Материал задаётся явно: примитив из кода получает материал
+        /// встроенного пайплайна, который в URP не отрисуется.
+        /// </summary>
         private static void CreateReferenceObject()
         {
             GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
             cube.name = "Ориентир";
-            cube.transform.position = new Vector3(0f, 1.2f, 0.6f);
+            cube.transform.position = new Vector3(0f, 1.1f, 0.5f);
             cube.transform.localScale = Vector3.one * 0.15f;
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+            {
+                Debug.LogWarning("Не найден шейдер URP — куб может не отрисоваться");
+                return;
+            }
+
+            Material material = new Material(shader);
+            material.color = new Color(0.35f, 0.75f, 1f);
+            cube.GetComponent<Renderer>().sharedMaterial = material;
         }
 
         private static void CreateLight()
