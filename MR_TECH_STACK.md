@@ -15,7 +15,7 @@
 | SDK/API | Назначение |
 |---|---|
 | **Unity OpenXR Plugin** | XR-провайдер. На Unity 6 + Meta XR SDK v74+ используется именно OpenXR; Oculus XR Plugin объявлен устаревшим |
-| **Meta XR All-in-One SDK** (`com.meta.xr.sdk.all`) | зонтичный пакет: Core, Interaction, Audio, Haptics, MRUK |
+| **Meta XR Core SDK** (`com.meta.xr.sdk.core`) | базовый пакет: OVRManager, passthrough, Building Blocks |
 | **Scene API / MRUK** (Mixed Reality Utility Kit) | сканирование комнаты, анкеры поверхностей (стол, пол, стены) |
 | **Passthrough API** | вывод видео с камер устройства как фон сцены |
 | **Depth API** | occlusion — реальные объекты корректно перекрывают виртуальные |
@@ -41,9 +41,23 @@ hand-grab и pinch-взаимодействия «из коробки». Пар�
 ]
 ```
 
-После этого пакет `com.meta.xr.sdk.all` ставится через Package Manager →
-My Registries. Дальше — Meta XR Project Setup Tool, который сам исправит
-оставшиеся настройки проекта под Quest.
+Зонтичного пакета `com.meta.xr.sdk.all` в этом реестре нет — All-in-One SDK
+раздаётся только через Unity Asset Store, и половина его содержимого (Voice,
+Platform, Haptics) проекту не нужна. Поэтому в `dependencies` прописаны
+ровно четыре пакета, версия 205.0.0:
+
+| Пакет | Зачем |
+|---|---|
+| `com.meta.xr.sdk.core` | ядро, passthrough, OVRManager |
+| `com.meta.xr.sdk.interaction` | базовый Interaction SDK |
+| `com.meta.xr.sdk.interaction.ovr` | привязка Interaction SDK к рукам OVR |
+| `com.meta.xr.mrutilitykit` | MRUK: комната, анкеры поверхностей |
+
+Остальное Unity подтянет как зависимости (`com.unity.xr.hands`,
+Newtonsoft.Json, TextMeshPro). XR-провайдер OpenXR включается отдельно —
+через Project Settings → XR Plug-in Management, чтобы Unity сама подобрала
+версию плагина под сборку редактора. Дальше — Meta XR Project Setup Tool,
+который исправит оставшиеся настройки проекта под Quest.
 
 ## Алгоритмы
 
@@ -91,7 +105,7 @@ My Registries. Дальше — Meta XR Project Setup Tool, который са�
 1. Unity 6 (6000.6.0f1), шаблон **Universal 3D** (URP) — выполнено
 2. Player Settings → Android: Min API 29, IL2CPP, ARM64, Linear — выполнено
 3. `Packages/manifest.json` → scoped registry Meta — выполнено
-4. Package Manager → My Registries → установить **Meta XR All-in-One SDK**
+4. Пакеты Meta XR прописаны в `manifest.json` — Unity ставит их при открытии проекта
 5. Project Settings → XR Plug-in Management → Android → **OpenXR** + Meta XR feature set
 6. Meta XR Project Setup Tool → применить все рекомендации
 7. Meta Quest Developer Hub — Developer Mode на устройстве, Quest Link для Play Mode
