@@ -19,8 +19,9 @@ namespace RuneWorkbench.Editor
 
         // Значения OVRHand.Hand и OVRSkeleton.SkeletonType / OVRMesh.MeshType:
         // поля помечены internal, поэтому выставляются через SerializedObject.
-        private const int HandLeft = 1;
-        private const int HandRight = 2;
+        // Нумерация идёт от нуля при None = -1, а не с единицы.
+        private const int HandLeft = 0;
+        private const int HandRight = 1;
 
         // OVRManager.TrackingOrigin: EyeLevel = 0, FloorLevel = 1
         private const int TrackingOriginFloorLevel = 1;
