@@ -2,7 +2,8 @@
     "name": "RuneWorkbench.Editor",
     "rootNamespace": "RuneWorkbench.Editor",
     "references": [
-        "RuneWorkbench.Core"
+        "RuneWorkbench.Core",
+        "RuneWorkbench.Debug"
     ],
     "includePlatforms": [
         "Editor"
