@@ -20,6 +20,8 @@ namespace RuneWorkbench.Editor
         private const string ScenePath = "Assets/_Project/Scenes/MR_Sandbox.unity";
         private const string RigPrefabPath = "Packages/com.meta.xr.sdk.core/Prefabs/OVRCameraRig.prefab";
         private const string HandPrefabPath = "Packages/com.meta.xr.sdk.core/Prefabs/OVRHandPrefab.prefab";
+        private const string FallbackRoomPathFormat = "Packages/com.meta.xr.mrutilitykit/Core/Rooms/Prefabs/Office/Office{0:00}.prefab";
+        private const int FallbackRoomCount = 10;
 
         // Значения OVRHand.Hand и OVRSkeleton.SkeletonType / OVRMesh.MeshType:
         // поля помечены internal, поэтому выставляются через SerializedObject.
@@ -140,11 +142,47 @@ namespace RuneWorkbench.Editor
             return hand;
         }
 
-        /// <summary>MRUK со стандартными настройками: комната грузится с устройства при старте.</summary>
+        /// <summary>
+        /// MRUK грузит комнату с устройства при старте. Запасные комнаты
+        /// в Editor подставляет EditorRoomFallback, если через Link комната
+        /// не пришла; на шлеме они не используются.
+        /// </summary>
         private static void CreateMruk()
         {
-            GameObject mruk = new GameObject("MRUK");
-            mruk.AddComponent<MRUK>();
+            GameObject mrukObject = new GameObject("MRUK");
+            MRUK mruk = mrukObject.AddComponent<MRUK>();
+            if (mruk.SceneSettings == null)
+            {
+                mruk.SceneSettings = new MRUK.MRUKSettings();
+            }
+
+            mruk.SceneSettings.RoomPrefabs = LoadFallbackRooms();
+            mrukObject.AddComponent<EditorRoomFallback>();
+        }
+
+        /// <summary>
+        /// Офисы из комплекта MRUK: в каждом есть стол, а без стола верстак
+        /// и черчение руны проверить нельзя.
+        /// </summary>
+        private static GameObject[] LoadFallbackRooms()
+        {
+            System.Collections.Generic.List<GameObject> rooms = new System.Collections.Generic.List<GameObject>();
+            for (int i = 0; i < FallbackRoomCount; i++)
+            {
+                string path = string.Format(FallbackRoomPathFormat, i);
+                GameObject room = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (room != null)
+                {
+                    rooms.Add(room);
+                }
+            }
+
+            if (rooms.Count == 0)
+            {
+                Debug.LogWarning("Не найдены комнаты-префабы MRUK — запасной комнаты в Editor не будет");
+            }
+
+            return rooms.ToArray();
         }
 
         /// <summary>

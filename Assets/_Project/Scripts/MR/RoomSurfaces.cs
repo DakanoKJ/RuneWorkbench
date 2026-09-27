@@ -12,6 +12,8 @@ namespace RuneWorkbench.MR
     /// </summary>
     public sealed class RoomSurfaces : MonoBehaviour
     {
+        private const float SceneLoadTimeout = 10f;
+
         /// <summary>Комната готова, стол найден (или не найден — см. HasWorkbench).</summary>
         public event Action RoomReady;
 
@@ -37,6 +39,24 @@ namespace RuneWorkbench.MR
 
             MRUK.Instance.SceneLoadedEvent.AddListener(HandleSceneLoaded);
             MRUK.Instance.RoomUpdatedEvent.AddListener(HandleRoomUpdated);
+
+            Invoke(nameof(ReportIfSceneMissing), SceneLoadTimeout);
+        }
+
+        /// <summary>
+        /// Если MRUK не смог загрузить комнату, SceneLoadedEvent не приходит
+        /// вовсе — без этой проверки игра просто молча стоит без предметов.
+        /// </summary>
+        private void ReportIfSceneMissing()
+        {
+            if (IsReady)
+            {
+                return;
+            }
+
+            Debug.LogError("Комната так и не загрузилась. На шлеме: пройдите Space Setup и разрешите приложению " +
+                           "доступ к пространственным данным. Через Link: включите Settings → Beta → " +
+                           "Developer Runtime Features → Spatial Data over Meta Horizon Link", this);
         }
 
         private void OnDestroy()
@@ -112,6 +132,10 @@ namespace RuneWorkbench.MR
                 Debug.LogWarning("В комнате не размечен стол — верстак привязать не к чему. " +
                                  "Добавьте стол в Space Setup", this);
             }
+
+            // Имя подсказывает, какая комната пришла: с устройства или
+            // запасная виртуальная из префабов MRUK (см. EditorRoomFallback).
+            Debug.Log("Комната загружена: " + Room.name, this);
 
             IsReady = true;
             RoomReady?.Invoke();

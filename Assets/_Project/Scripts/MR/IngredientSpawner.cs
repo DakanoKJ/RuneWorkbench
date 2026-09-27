@@ -147,11 +147,9 @@ namespace RuneWorkbench.MR
                 return false;
             }
 
-            LabelFilter filter = new LabelFilter(
-                MRUKAnchor.SceneLabels.TABLE |
-                MRUKAnchor.SceneLabels.FLOOR |
-                MRUKAnchor.SceneLabels.COUCH |
-                MRUKAnchor.SceneLabels.OTHER);
+            // Только столы: с пола и дивана предметы приходится подбирать
+            // согнувшись, а верстак — это стол, и всё под рукой рядом с ним.
+            LabelFilter filter = new LabelFilter(MRUKAnchor.SceneLabels.TABLE);
 
             Vector3 position;
             Vector3 normal;

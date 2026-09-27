@@ -6,6 +6,7 @@
         "RuneWorkbench.Debug",
         "RuneWorkbench.MR",
         "Oculus.VR",
+        "Oculus.VR.Editor",
         "meta.xr.mrutilitykit"
     ],
     "includePlatforms": [
