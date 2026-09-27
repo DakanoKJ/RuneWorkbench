@@ -6,7 +6,7 @@ namespace RuneWorkbench.MR
 {
     /// <summary>
     /// Собирает траекторию руны: игрок сводит пальцы в щипок и ведёт вдоль
-    /// столешницы. Точки проецируются на плоскость стола и уходят в Dollar-1
+    /// столешницы. Точки проецируются на плоскость рабочей зоны и уходят в Dollar-1
     /// ровно в том же виде, в каком их даёт мышь на отладочном стенде.
     ///
     /// Рисовать можно только у поверхности: палец дальше порога прерывает
@@ -15,7 +15,7 @@ namespace RuneWorkbench.MR
     /// </summary>
     public sealed class TableStrokeInput : MonoBehaviour
     {
-        [SerializeField] private RoomSurfaces room;
+        [SerializeField] private WorkbenchArea area;
         [SerializeField] private HandTips hands;
 
         [Tooltip("Насколько близко к столешнице надо держать палец, метры")]
@@ -39,7 +39,7 @@ namespace RuneWorkbench.MR
 
         private void Update()
         {
-            if (room == null || hands == null || !room.HasWorkbench)
+            if (area == null || hands == null || !area.IsDefined)
             {
                 return;
             }
@@ -55,7 +55,7 @@ namespace RuneWorkbench.MR
 
             Vector2 planePoint;
             float distance;
-            if (!room.TryProjectOnWorkbench(tip, out planePoint, out distance) || distance > maxDistanceToSurface)
+            if (!area.TryProject(tip, out planePoint, out distance) || distance > maxDistanceToSurface)
             {
                 FinishStroke();
                 return;

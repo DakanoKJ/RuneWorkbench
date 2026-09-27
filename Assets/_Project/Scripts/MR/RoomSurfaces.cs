@@ -5,26 +5,26 @@ using UnityEngine;
 namespace RuneWorkbench.MR
 {
     /// <summary>
-    /// Мост к MRUK: ждёт, пока комната загрузится, находит стол и сообщает
-    /// остальному MR-коду, что можно работать. Спавнер и черчение рун
-    /// обращаются сюда, а не к MRUK напрямую — так проще заменить источник
-    /// данных о комнате (устройство, симулятор, сохранённый JSON).
+    /// Мост к MRUK: ждёт, пока комната загрузится, и находит в ней стол.
+    /// Стол из Space Setup — только предложение: игрок может согласиться
+    /// или разметить рабочую зону сам (см. WorkbenchSetup).
+    ///
+    /// Через Link комната может не прийти вовсе — тогда RoomReady так и не
+    /// наступает, и игра обходится ручной разметкой.
     /// </summary>
     public sealed class RoomSurfaces : MonoBehaviour
     {
-        private const float SceneLoadTimeout = 10f;
-
-        /// <summary>Комната готова, стол найден (или не найден — см. HasWorkbench).</summary>
+        /// <summary>Комната загружена (стол в ней может и не найтись — см. HasTable).</summary>
         public event Action RoomReady;
 
         public MRUKRoom Room { get; private set; }
 
-        /// <summary>Анкер самого большого стола — к нему привязывается верстак.</summary>
-        public MRUKAnchor WorkbenchAnchor { get; private set; }
+        /// <summary>Самый большой стол комнаты — кандидат в верстак.</summary>
+        public MRUKAnchor Table { get; private set; }
 
-        public bool HasWorkbench
+        public bool HasTable
         {
-            get { return WorkbenchAnchor != null; }
+            get { return Table != null && Table.PlaneRect.HasValue; }
         }
 
         public bool IsReady { get; private set; }
@@ -37,83 +37,44 @@ namespace RuneWorkbench.MR
                 return;
             }
 
-            MRUK.Instance.SceneLoadedEvent.AddListener(HandleSceneLoaded);
-            MRUK.Instance.RoomUpdatedEvent.AddListener(HandleRoomUpdated);
-
-            Invoke(nameof(ReportIfSceneMissing), SceneLoadTimeout);
+            MRUK.Instance.RegisterSceneLoadedCallback(HandleSceneLoaded);
         }
 
         /// <summary>
-        /// Если MRUK не смог загрузить комнату, SceneLoadedEvent не приходит
-        /// вовсе — без этой проверки игра просто молча стоит без предметов.
+        /// Зона во весь стол из MRUK, развёрнутая ближним краем к зрителю:
+        /// из четырёх сторон столешницы берётся та, что ближе к нему.
         /// </summary>
-        private void ReportIfSceneMissing()
+        public bool TryGetTableArea(Vector3 viewerPosition, out Pose pose, out Vector2 size)
         {
-            if (IsReady)
-            {
-                return;
-            }
+            pose = default;
+            size = Vector2.zero;
 
-            Debug.LogError("Комната так и не загрузилась. На шлеме: пройдите Space Setup и разрешите приложению " +
-                           "доступ к пространственным данным. Через Link: включите Settings → Beta → " +
-                           "Developer Runtime Features → Spatial Data over Meta Horizon Link", this);
-        }
-
-        private void OnDestroy()
-        {
-            if (MRUK.Instance == null)
-            {
-                return;
-            }
-
-            MRUK.Instance.SceneLoadedEvent.RemoveListener(HandleSceneLoaded);
-            MRUK.Instance.RoomUpdatedEvent.RemoveListener(HandleRoomUpdated);
-        }
-
-        /// <summary>
-        /// Плоскость столешницы в мировых координатах. Именно на неё
-        /// проецируется траектория пальца перед распознаванием руны.
-        /// </summary>
-        public bool TryGetWorkbenchPlane(out Plane plane, out Transform surface)
-        {
-            plane = default;
-            surface = null;
-
-            if (!HasWorkbench)
+            if (!HasTable)
             {
                 return false;
             }
 
-            surface = WorkbenchAnchor.transform;
+            Transform surface = Table.transform;
+            Rect rect = Table.PlaneRect.Value;
+            Vector3 center = surface.TransformPoint(rect.center);
 
-            // У анкера поверхности нормаль смотрит вдоль его оси Z.
-            plane = new Plane(surface.forward, surface.position);
-            return true;
-        }
+            // У анкера поверхности нормаль смотрит вдоль Z, а стороны
+            // столешницы лежат вдоль его осей X и Y.
+            Vector3 toViewer = Vector3.ProjectOnPlane(viewerPosition - center, surface.forward);
+            bool viewerAlongX = Mathf.Abs(Vector3.Dot(toViewer, surface.right)) / rect.width >
+                                Mathf.Abs(Vector3.Dot(toViewer, surface.up)) / rect.height;
 
-        /// <summary>
-        /// Переводит точку из мира в координаты столешницы: x вдоль её ширины,
-        /// y вдоль глубины, плюс расстояние до плоскости. Именно в этих
-        /// координатах траектория пальца уходит в Dollar-1.
-        /// </summary>
-        public bool TryProjectOnWorkbench(Vector3 worldPoint, out Vector2 planePoint, out float distanceToPlane)
-        {
-            planePoint = Vector2.zero;
-            distanceToPlane = float.MaxValue;
-
-            if (!HasWorkbench)
+            Vector3 depthAxis = viewerAlongX ? surface.right : surface.up;
+            if (Vector3.Dot(depthAxis, toViewer) > 0f)
             {
-                return false;
+                depthAxis = -depthAxis;
             }
 
-            Transform surface = WorkbenchAnchor.transform;
-            Vector3 delta = worldPoint - surface.position;
+            size = viewerAlongX
+                ? new Vector2(rect.height, rect.width)
+                : new Vector2(rect.width, rect.height);
 
-            distanceToPlane = Mathf.Abs(Vector3.Dot(delta, surface.forward));
-            planePoint = new Vector2(
-                Vector3.Dot(delta, surface.right),
-                Vector3.Dot(delta, surface.up));
-
+            pose = new Pose(center, Quaternion.LookRotation(depthAxis, surface.forward));
             return true;
         }
 
@@ -122,33 +83,15 @@ namespace RuneWorkbench.MR
             Room = MRUK.Instance.GetCurrentRoom();
             if (Room == null)
             {
-                Debug.LogWarning("MRUK загрузил сцену, но комнаты нет. Пройдите Space Setup в шлеме", this);
+                Debug.LogWarning("MRUK загрузил сцену, но комнаты нет — стол придётся разметить вручную", this);
                 return;
             }
 
-            WorkbenchAnchor = Room.FindLargestSurface(MRUKAnchor.SceneLabels.TABLE);
-            if (WorkbenchAnchor == null)
-            {
-                Debug.LogWarning("В комнате не размечен стол — верстак привязать не к чему. " +
-                                 "Добавьте стол в Space Setup", this);
-            }
-
-            // Имя подсказывает, какая комната пришла: с устройства или
-            // запасная виртуальная из префабов MRUK (см. EditorRoomFallback).
-            Debug.Log("Комната загружена: " + Room.name, this);
+            Table = Room.FindLargestSurface(MRUKAnchor.SceneLabels.TABLE);
+            Debug.Log("Комната загружена: " + Room.name + (HasTable ? ", стол найден" : ", стола нет"), this);
 
             IsReady = true;
             RoomReady?.Invoke();
-        }
-
-        private void HandleRoomUpdated(MRUKRoom room)
-        {
-            if (room != Room)
-            {
-                return;
-            }
-
-            WorkbenchAnchor = Room.FindLargestSurface(MRUKAnchor.SceneLabels.TABLE);
         }
     }
 }

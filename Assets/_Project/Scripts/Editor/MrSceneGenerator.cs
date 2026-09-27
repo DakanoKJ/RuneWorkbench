@@ -2,6 +2,7 @@ using Meta.XR.MRUtilityKit;
 using RuneWorkbench.Core;
 using RuneWorkbench.Core.Data;
 using RuneWorkbench.MR;
+using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -10,18 +11,19 @@ using UnityEngine.SceneManagement;
 namespace RuneWorkbench.Editor
 {
     /// <summary>
-    /// Собирает минимальную MR-сцену: passthrough и руки, больше ничего.
-    /// Это первая проверка связки Quest Link → Unity: если комната не видна
-    /// или руки не отслеживаются, выяснить это лучше на пустой сцене, чем
-    /// посреди отладки спавна ингредиентов.
+    /// Собирает MR-сцену: passthrough и руки, MRUK, настройку верстака,
+    /// спавн ингредиентов, черчение рун и игровую сессию.
     /// </summary>
     public static class MrSceneGenerator
     {
         private const string ScenePath = "Assets/_Project/Scenes/MR_Sandbox.unity";
         private const string RigPrefabPath = "Packages/com.meta.xr.sdk.core/Prefabs/OVRCameraRig.prefab";
         private const string HandPrefabPath = "Packages/com.meta.xr.sdk.core/Prefabs/OVRHandPrefab.prefab";
-        private const string FallbackRoomPathFormat = "Packages/com.meta.xr.mrutilitykit/Core/Rooms/Prefabs/Office/Office{0:00}.prefab";
-        private const int FallbackRoomCount = 10;
+        private const string TmpEssentialsPath = "Packages/com.unity.ugui/Package Resources/TMP Essential Resources.unitypackage";
+        private const string TmpSettingsPath = "Assets/TextMesh Pro/Resources/TMP Settings.asset";
+        private const string TmpUrpShaderPath = "Assets/TextMesh Pro/Shaders/TMP_SDF-URP Unlit.shadergraph";
+        private const string TextMaterialFolder = "Assets/_Project/Art/Materials";
+        private const string TextMaterialPath = TextMaterialFolder + "/Text_URP.mat";
 
         // Значения OVRHand.Hand и OVRSkeleton.SkeletonType / OVRMesh.MeshType:
         // поля помечены internal, поэтому выставляются через SerializedObject.
@@ -47,6 +49,9 @@ namespace RuneWorkbench.Editor
                 return;
             }
 
+            EnsureTextMeshProResources();
+            WarnAboutFastPlayMode();
+
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             CreateLight();
@@ -60,7 +65,7 @@ namespace RuneWorkbench.Editor
 
             DemoContentGenerator.CreateAssets();
             CreateMruk();
-            CreateGameplay(leftHand, rightHand);
+            CreateGameplay(leftHand, rightHand, rig.transform.Find("TrackingSpace/CenterEyeAnchor"));
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene, ScenePath);
@@ -143,53 +148,20 @@ namespace RuneWorkbench.Editor
         }
 
         /// <summary>
-        /// MRUK грузит комнату с устройства при старте. Запасные комнаты
-        /// в Editor подставляет EditorRoomFallback, если через Link комната
-        /// не пришла; на шлеме они не используются.
+        /// MRUK грузит комнату с устройства при старте. Стол из неё только
+        /// предлагается игроку — через Link комната может и не прийти, тогда
+        /// игрок размечает стол рукой.
         /// </summary>
         private static void CreateMruk()
         {
-            GameObject mrukObject = new GameObject("MRUK");
-            MRUK mruk = mrukObject.AddComponent<MRUK>();
-            if (mruk.SceneSettings == null)
-            {
-                mruk.SceneSettings = new MRUK.MRUKSettings();
-            }
-
-            mruk.SceneSettings.RoomPrefabs = LoadFallbackRooms();
-            mrukObject.AddComponent<EditorRoomFallback>();
+            new GameObject("MRUK").AddComponent<MRUK>();
         }
 
         /// <summary>
-        /// Офисы из комплекта MRUK: в каждом есть стол, а без стола верстак
-        /// и черчение руны проверить нельзя.
+        /// Игровая часть: сессия и мост к ней, рабочая зона и её настройка,
+        /// спавн ингредиентов и черчение руны пальцем.
         /// </summary>
-        private static GameObject[] LoadFallbackRooms()
-        {
-            System.Collections.Generic.List<GameObject> rooms = new System.Collections.Generic.List<GameObject>();
-            for (int i = 0; i < FallbackRoomCount; i++)
-            {
-                string path = string.Format(FallbackRoomPathFormat, i);
-                GameObject room = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                if (room != null)
-                {
-                    rooms.Add(room);
-                }
-            }
-
-            if (rooms.Count == 0)
-            {
-                Debug.LogWarning("Не найдены комнаты-префабы MRUK — запасной комнаты в Editor не будет");
-            }
-
-            return rooms.ToArray();
-        }
-
-        /// <summary>
-        /// Игровая часть: сессия и мост к ней, спавн ингредиентов по комнате
-        /// и черчение руны пальцем по столешнице.
-        /// </summary>
-        private static void CreateGameplay(GameObject leftHand, GameObject rightHand)
+        private static void CreateGameplay(GameObject leftHand, GameObject rightHand, Transform head)
         {
             GameBalanceData balance = AssetDatabase.LoadAssetAtPath<GameBalanceData>(DemoContentGenerator.BalancePath);
             RecipeData[] recipes = DemoContentGenerator.LoadAll<RecipeData>(DemoContentGenerator.RecipePaths);
@@ -202,11 +174,13 @@ namespace RuneWorkbench.Editor
             IngredientSpawner spawner = mrRoot.AddComponent<IngredientSpawner>();
             TableStrokeInput strokeInput = mrRoot.AddComponent<TableStrokeInput>();
 
+            WorkbenchArea area = CreateWorkbenchArea(mrRoot);
+
             GameObject gameRoot = new GameObject("Game");
             GameSession session = gameRoot.AddComponent<GameSession>();
             MrGameBridge bridge = gameRoot.AddComponent<MrGameBridge>();
 
-            LineRenderer trail = CreateTrail(mrRoot);
+            LineRenderer trail = CreateLine(mrRoot, "StrokeTrail", 0.004f, new Color(0.45f, 0.85f, 1f));
 
             SerializedObject tipsObject = new SerializedObject(tips);
             SetReference(tipsObject, "leftHand", FindComponent(leftHand, "OVRHand"));
@@ -216,47 +190,248 @@ namespace RuneWorkbench.Editor
             tipsObject.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject spawnerObject = new SerializedObject(spawner);
-            SetReference(spawnerObject, "room", surfaces);
+            SetReference(spawnerObject, "area", area);
             SetReference(spawnerObject, "hands", tips);
             DemoContentGenerator.FillArray(spawnerObject.FindProperty("catalogue"), ingredients);
             spawnerObject.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject strokeObject = new SerializedObject(strokeInput);
-            SetReference(strokeObject, "room", surfaces);
+            SetReference(strokeObject, "area", area);
             SetReference(strokeObject, "hands", tips);
             SetReference(strokeObject, "trail", trail);
             strokeObject.ApplyModifiedPropertiesWithoutUndo();
 
+            // Сессия ждёт, пока игрок определит верстак: заказ с таймером
+            // не должен тикать, пока размечается стол.
             SerializedObject sessionObject = new SerializedObject(session);
             SetReference(sessionObject, "balance", balance);
             DemoContentGenerator.FillArray(sessionObject.FindProperty("recipes"), recipes);
             DemoContentGenerator.FillArray(sessionObject.FindProperty("runes"), runes);
+            SetBool(sessionObject, "beginOnStart", false);
             sessionObject.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject bridgeObject = new SerializedObject(bridge);
             SetReference(bridgeObject, "spawner", spawner);
             SetReference(bridgeObject, "strokeInput", strokeInput);
             bridgeObject.ApplyModifiedPropertiesWithoutUndo();
+
+            CreateWorkbenchSetup(mrRoot, surfaces, tips, area, spawner, session, head);
         }
 
-        /// <summary>След за пальцем: без него не видно, что именно начерчено на столе.</summary>
-        private static LineRenderer CreateTrail(GameObject parent)
+        /// <summary>Рабочая зона с контуром; до разметки она пустая и невидимая.</summary>
+        private static WorkbenchArea CreateWorkbenchArea(GameObject parent)
         {
-            GameObject trailObject = new GameObject("StrokeTrail");
-            trailObject.transform.SetParent(parent.transform, false);
+            LineRenderer outline = CreateLine(parent, "WorkbenchArea", 0.003f, new Color(1f, 0.8f, 0.35f));
+            WorkbenchArea area = outline.gameObject.AddComponent<WorkbenchArea>();
 
-            LineRenderer line = trailObject.AddComponent<LineRenderer>();
+            SerializedObject areaObject = new SerializedObject(area);
+            SetReference(areaObject, "outline", outline);
+            areaObject.ApplyModifiedPropertiesWithoutUndo();
+
+            return area;
+        }
+
+        /// <summary>
+        /// Сценарий настройки верстака: подсказка перед глазами, кнопки
+        /// выбора стола из MRUK, отметки углов при ручной разметке.
+        /// </summary>
+        private static void CreateWorkbenchSetup(GameObject parent, RoomSurfaces surfaces, HandTips tips,
+            WorkbenchArea area, IngredientSpawner spawner, GameSession session, Transform head)
+        {
+            GameObject setupObject = new GameObject("WorkbenchSetup");
+            setupObject.transform.SetParent(parent.transform, false);
+            WorkbenchSetup setup = setupObject.AddComponent<WorkbenchSetup>();
+
+            TextMeshPro prompt = CreateText(setupObject, "Prompt", 0.2f, new Vector2(0.45f, 0.15f));
+            prompt.transform.position = new Vector3(0f, 1.4f, 0.6f);
+
+            Color accept = new Color(0.45f, 0.85f, 0.5f);
+            Color manual = new Color(0.4f, 0.7f, 1f);
+            FingerButton acceptButton = CreateFingerButton(setupObject, "AcceptTableButton", "Да", accept, tips);
+            FingerButton manualButton = CreateFingerButton(setupObject, "MarkManuallyButton", "Разметить\nсамому", manual, tips);
+            FingerButton remarkButton = CreateFingerButton(setupObject, "RemarkButton", "Переставить\nстол",
+                new Color(1f, 0.6f, 0.3f), tips);
+
+            Color marker = new Color(1f, 0.8f, 0.35f);
+            Transform firstCorner = CreateSphere(setupObject, "FirstCornerMarker", 0.015f, marker).transform;
+            Transform secondCorner = CreateSphere(setupObject, "SecondCornerMarker", 0.015f, marker).transform;
+            Transform holdIndicator = CreateSphere(setupObject, "HoldIndicator", 0.01f, Color.white).transform;
+
+            SerializedObject setupSerialized = new SerializedObject(setup);
+            SetReference(setupSerialized, "room", surfaces);
+            SetReference(setupSerialized, "hands", tips);
+            SetReference(setupSerialized, "area", area);
+            SetReference(setupSerialized, "spawner", spawner);
+            SetReference(setupSerialized, "session", session);
+            SetReference(setupSerialized, "head", head);
+            SetReference(setupSerialized, "prompt", prompt);
+            SetReference(setupSerialized, "acceptTableButton", acceptButton);
+            SetReference(setupSerialized, "markManuallyButton", manualButton);
+            SetReference(setupSerialized, "remarkButton", remarkButton);
+            SetReference(setupSerialized, "firstCornerMarker", firstCorner);
+            SetReference(setupSerialized, "secondCornerMarker", secondCorner);
+            SetReference(setupSerialized, "holdIndicator", holdIndicator);
+            setupSerialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>Кнопка — шарик с подписью над ним.</summary>
+        private static FingerButton CreateFingerButton(GameObject parent, string name, string label, Color color, HandTips tips)
+        {
+            GameObject buttonObject = new GameObject(name);
+            buttonObject.transform.SetParent(parent.transform, false);
+
+            GameObject sphere = CreateSphere(buttonObject, "Visual", 0.05f, color);
+            TextMeshPro text = CreateText(buttonObject, "Label", 0.2f, new Vector2(0.15f, 0.06f));
+            text.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            text.text = label;
+
+            FingerButton button = buttonObject.AddComponent<FingerButton>();
+            SerializedObject buttonSerialized = new SerializedObject(button);
+            SetReference(buttonSerialized, "hands", tips);
+            SetReference(buttonSerialized, "visual", sphere.transform);
+            buttonSerialized.ApplyModifiedPropertiesWithoutUndo();
+
+            buttonObject.SetActive(false);
+            return button;
+        }
+
+        private static GameObject CreateSphere(GameObject parent, string name, float diameter, Color color)
+        {
+            GameObject sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sphere.name = name;
+            sphere.transform.SetParent(parent.transform, false);
+            sphere.transform.localScale = Vector3.one * diameter;
+
+            // Коллайдеры не нужны: касания считаются по расстоянию до пальца.
+            Object.DestroyImmediate(sphere.GetComponent<Collider>());
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader != null)
+            {
+                Material material = new Material(shader);
+                material.color = color;
+                sphere.GetComponent<Renderer>().sharedMaterial = material;
+            }
+
+            return sphere;
+        }
+
+        /// <summary>
+        /// Текст в пространстве. У TextMeshPro в мире высота строки примерно
+        /// fontSize / 10 метров.
+        /// </summary>
+        private static TextMeshPro CreateText(GameObject parent, string name, float fontSize, Vector2 size)
+        {
+            GameObject textObject = new GameObject(name);
+            textObject.transform.SetParent(parent.transform, false);
+
+            TextMeshPro text = textObject.AddComponent<TextMeshPro>();
+
+            Material material = GetStereoTextMaterial();
+            if (material != null)
+            {
+                text.font = TMP_Settings.defaultFontAsset;
+                text.fontSharedMaterial = material;
+            }
+            text.rectTransform.sizeDelta = size;
+            text.fontSize = fontSize;
+            text.alignment = TextAlignmentOptions.Center;
+            text.textWrappingMode = TextWrappingModes.Normal;
+            text.color = Color.white;
+            return text;
+        }
+
+        /// <summary>
+        /// Стандартный шейдер шрифта TextMeshPro написан под встроенный рендер
+        /// и в URP со stereo instancing рисуется только в левом глазу. Версия
+        /// на Shader Graph работает в обоих, поэтому текст получает материал
+        /// шрифта с этим шейдером. Материал сохраняется ассетом — иначе он
+        /// не попадёт в сборку.
+        /// </summary>
+        private static Material GetStereoTextMaterial()
+        {
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(TextMaterialPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            Shader shader = AssetDatabase.LoadAssetAtPath<Shader>(TmpUrpShaderPath);
+            TMP_FontAsset font = TMP_Settings.defaultFontAsset;
+            if (shader == null || font == null)
+            {
+                Debug.LogWarning("Ресурсы TextMeshPro ещё импортируются — текст будет виден одним глазом. " +
+                                 "Пересоберите MR-сцену ещё раз");
+                return null;
+            }
+
+            // Свойства (атлас, масштаб градиента) берутся у материала шрифта:
+            // имена у шейдеров совпадают, меняется только сам шейдер.
+            Material material = new Material(font.material);
+            material.name = "Text_URP";
+            material.shader = shader;
+
+            if (!AssetDatabase.IsValidFolder(TextMaterialFolder))
+            {
+                AssetDatabase.CreateFolder("Assets/_Project/Art", "Materials");
+            }
+
+            AssetDatabase.CreateAsset(material, TextMaterialPath);
+            return material;
+        }
+
+        /// <summary>
+        /// Шрифт и шейдеры TextMeshPro лежат в отдельном наборе ресурсов,
+        /// который Unity сама не импортирует. Без него текст не отрисуется.
+        /// </summary>
+        private static void EnsureTextMeshProResources()
+        {
+            if (AssetDatabase.LoadAssetAtPath<Object>(TmpSettingsPath) != null)
+            {
+                return;
+            }
+
+            UnityEditor.AssetPackage.Package.Import(TmpEssentialsPath, false);
+            Debug.Log("Импортированы ресурсы TextMeshPro — без них подсказки в шлеме не видны");
+        }
+
+        /// <summary>
+        /// Без перезагрузки домена в Play остаются подписки удалённого рига на
+        /// Application.onBeforeRender: генератор пересоздаёт сцену, старый
+        /// OVRCameraRig уничтожен, а его обработчик каждый кадр падает и не
+        /// даёт новому ригу обновить положение глаз.
+        /// </summary>
+        private static void WarnAboutFastPlayMode()
+        {
+            if (!EditorSettings.enterPlayModeOptionsEnabled ||
+                (EditorSettings.enterPlayModeOptions & EnterPlayModeOptions.DisableDomainReload) == 0)
+            {
+                return;
+            }
+
+            Debug.LogWarning("Play запускается без перезагрузки домена — Meta XR SDK так не работает: после " +
+                             "пересборки сцены камера застывает. Включите Project Settings → Editor → " +
+                             "Enter Play Mode Settings → Reload Domain and Scene");
+        }
+
+        /// <summary>Линия в мире: след пальца или контур верстака.</summary>
+        private static LineRenderer CreateLine(GameObject parent, string name, float width, Color color)
+        {
+            GameObject lineObject = new GameObject(name);
+            lineObject.transform.SetParent(parent.transform, false);
+
+            LineRenderer line = lineObject.AddComponent<LineRenderer>();
             line.useWorldSpace = true;
             line.positionCount = 0;
-            line.startWidth = 0.004f;
-            line.endWidth = 0.004f;
+            line.startWidth = width;
+            line.endWidth = width;
             line.numCapVertices = 4;
 
             Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
             if (shader != null)
             {
                 Material material = new Material(shader);
-                material.color = new Color(0.45f, 0.85f, 1f);
+                material.color = color;
                 line.sharedMaterial = material;
             }
 

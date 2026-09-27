@@ -1,15 +1,14 @@
 using System;
 using System.Collections.Generic;
-using Meta.XR.MRUtilityKit;
 using RuneWorkbench.Core.Data;
 using UnityEngine;
 
 namespace RuneWorkbench.MR
 {
     /// <summary>
-    /// Раскладывает ингредиенты по реальным поверхностям комнаты и следит,
+    /// Раскладывает ингредиенты вдоль дальнего края рабочей зоны и следит,
     /// чтобы их всегда было вдоволь: подобранный предмет тут же заменяется
-    /// новым в другом месте.
+    /// новым в другом месте. Ближняя часть зоны остаётся для черчения рун.
     ///
     /// Подбор сейчас — касание кончиком указательного пальца. Это сознательно
     /// простая механика: она не требует настройки Interaction SDK и даёт
@@ -19,16 +18,22 @@ namespace RuneWorkbench.MR
     {
         private const float FallbackSize = 0.07f;
 
-        [SerializeField] private RoomSurfaces room;
+        [SerializeField] private WorkbenchArea area;
         [SerializeField] private HandTips hands;
         [SerializeField] private List<IngredientData> catalogue = new List<IngredientData>();
 
         [Header("Раскладка")]
-        [Tooltip("Сколько предметов лежит в комнате одновременно")]
+        [Tooltip("Сколько предметов лежит на верстаке одновременно")]
         [SerializeField] private int simultaneousCount = 6;
 
-        [Tooltip("Насколько далеко от края поверхности класть предмет, метры")]
-        [SerializeField] private float minDistanceToEdge = 0.12f;
+        [Tooltip("Глубина полосы у дальнего края зоны, где лежат предметы, метры")]
+        [SerializeField] private float stripDepth = 0.15f;
+
+        [Tooltip("Отступ от края зоны, метры")]
+        [SerializeField] private float edgeMargin = 0.05f;
+
+        [Tooltip("Минимальное расстояние между предметами, метры")]
+        [SerializeField] private float minSpacing = 0.1f;
 
         [Tooltip("Приподнять над поверхностью, чтобы предмет не утопал в столешнице")]
         [SerializeField] private float surfaceOffset = 0.04f;
@@ -48,17 +53,17 @@ namespace RuneWorkbench.MR
 
         private void OnEnable()
         {
-            if (room != null)
+            if (area != null)
             {
-                room.RoomReady += HandleRoomReady;
+                area.Cleared += Clear;
             }
         }
 
         private void OnDisable()
         {
-            if (room != null)
+            if (area != null)
             {
-                room.RoomReady -= HandleRoomReady;
+                area.Cleared -= Clear;
             }
         }
 
@@ -102,12 +107,21 @@ namespace RuneWorkbench.MR
             }
         }
 
-        private void HandleRoomReady()
+        /// <summary>Убирает все предметы — зона сброшена или переразмечается.</summary>
+        public void Clear()
         {
-            Refill();
+            for (int i = 0; i < _spawned.Count; i++)
+            {
+                if (_spawned[i] != null)
+                {
+                    Destroy(_spawned[i].gameObject);
+                }
+            }
+
+            _spawned.Clear();
         }
 
-        /// <summary>Доводит количество предметов в комнате до заданного.</summary>
+        /// <summary>Доводит количество предметов на верстаке до заданного.</summary>
         public void Refill()
         {
             _spawned.RemoveAll(item => item == null);
@@ -126,7 +140,7 @@ namespace RuneWorkbench.MR
 
             if (_spawned.Count < simultaneousCount)
             {
-                Debug.LogWarning("Не удалось разложить все ингредиенты: в комнате мало открытых поверхностей", this);
+                Debug.LogWarning("Не удалось разложить все ингредиенты: рабочая зона слишком узкая", this);
             }
         }
 
@@ -142,22 +156,18 @@ namespace RuneWorkbench.MR
 
         private bool TrySpawnOne()
         {
-            if (room == null || room.Room == null || catalogue.Count == 0)
+            if (area == null || !area.IsDefined || catalogue.Count == 0)
             {
                 return false;
             }
 
-            // Только столы: с пола и дивана предметы приходится подбирать
-            // согнувшись, а верстак — это стол, и всё под рукой рядом с ним.
-            LabelFilter filter = new LabelFilter(MRUKAnchor.SceneLabels.TABLE);
-
-            Vector3 position;
-            Vector3 normal;
-            if (!room.Room.GenerateRandomPositionOnSurface(
-                    MRUK.SurfaceType.FACING_UP, minDistanceToEdge, filter, out position, out normal))
+            Vector3 position = area.RandomPointInFarStrip(stripDepth, edgeMargin);
+            if (IsTooCloseToOthers(position))
             {
                 return false;
             }
+
+            Vector3 normal = area.transform.up;
 
             IngredientData data = catalogue[UnityEngine.Random.Range(0, catalogue.Count)];
             GameObject instance = CreateVisual(data);
@@ -175,6 +185,21 @@ namespace RuneWorkbench.MR
             pickup.Bind(data);
             _spawned.Add(pickup);
             return true;
+        }
+
+        private bool IsTooCloseToOthers(Vector3 position)
+        {
+            float spacingSqr = minSpacing * minSpacing;
+            for (int i = 0; i < _spawned.Count; i++)
+            {
+                if (_spawned[i] != null &&
+                    (_spawned[i].transform.position - position).sqrMagnitude < spacingSqr)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

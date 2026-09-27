@@ -68,9 +68,15 @@ namespace RuneWorkbench.Core
             }
         }
 
+        /// <summary>
+        /// Время заказа стоит — например, пока игрок переставляет верстак.
+        /// Сам заказ при этом не сбрасывается.
+        /// </summary>
+        public bool IsPaused { get; set; }
+
         private void Update()
         {
-            if (Orders != null)
+            if (Orders != null && !IsPaused)
             {
                 Orders.Tick(Time.deltaTime);
             }

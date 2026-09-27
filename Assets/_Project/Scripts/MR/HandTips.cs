@@ -29,6 +29,34 @@ namespace RuneWorkbench.MR
             }
         }
 
+        /// <summary>
+        /// Кончик указательного пальца, которым игрок размечает стол и жмёт
+        /// кнопки: правая рука, если видна, иначе левая.
+        /// </summary>
+        public bool TryGetPointerTip(out Vector3 tipPosition)
+        {
+            tipPosition = Vector3.zero;
+
+            Transform tip = null;
+            if (rightHand != null && rightHand.IsTracked)
+            {
+                tip = FindIndexTip(rightSkeleton);
+            }
+
+            if (tip == null && leftHand != null && leftHand.IsTracked)
+            {
+                tip = FindIndexTip(leftSkeleton);
+            }
+
+            if (tip == null)
+            {
+                return false;
+            }
+
+            tipPosition = tip.position;
+            return true;
+        }
+
         /// <summary>Щипок указательным и большим — им игрок чертит руну.</summary>
         public bool TryGetPinch(out Vector3 tipPosition)
         {
