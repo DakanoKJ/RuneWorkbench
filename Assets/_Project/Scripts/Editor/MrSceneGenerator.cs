@@ -24,6 +24,7 @@ namespace RuneWorkbench.Editor
         private const string TmpUrpShaderPath = "Assets/TextMesh Pro/Shaders/TMP_SDF-URP Unlit.shadergraph";
         private const string TextMaterialFolder = "Assets/_Project/Art/Materials";
         private const string TextMaterialPath = TextMaterialFolder + "/Text_URP.mat";
+        private const string IngredientMaterialPath = TextMaterialFolder + "/Ingredient.mat";
 
         // Значения OVRHand.Hand и OVRSkeleton.SkeletonType / OVRMesh.MeshType:
         // поля помечены internal, поэтому выставляются через SerializedObject.
@@ -192,6 +193,8 @@ namespace RuneWorkbench.Editor
             SerializedObject spawnerObject = new SerializedObject(spawner);
             SetReference(spawnerObject, "area", area);
             SetReference(spawnerObject, "hands", tips);
+            SetReference(spawnerObject, "labelMaterial", GetStereoTextMaterial());
+            SetReference(spawnerObject, "fallbackMaterial", GetIngredientMaterial());
             DemoContentGenerator.FillArray(spawnerObject.FindProperty("catalogue"), ingredients);
             spawnerObject.ApplyModifiedPropertiesWithoutUndo();
 
@@ -216,6 +219,7 @@ namespace RuneWorkbench.Editor
             bridgeObject.ApplyModifiedPropertiesWithoutUndo();
 
             CreateWorkbenchSetup(mrRoot, surfaces, tips, area, spawner, session, head);
+            CreateOrderBoard(mrRoot, session, bridge, area, tips);
         }
 
         /// <summary>Рабочая зона с контуром; до разметки она пустая и невидимая.</summary>
@@ -272,6 +276,117 @@ namespace RuneWorkbench.Editor
             SetReference(setupSerialized, "secondCornerMarker", secondCorner);
             SetReference(setupSerialized, "holdIndicator", holdIndicator);
             setupSerialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// Табличка заказа над дальним краем верстака. Начало координат
+        /// таблички — её нижний край по центру; всё остальное раскладывается
+        /// вверх от него. Ось Z смотрит от игрока, поэтому фон чуть дальше
+        /// текста (z больше), а линии чуть ближе.
+        /// </summary>
+        private static void CreateOrderBoard(GameObject parent, GameSession session, MrGameBridge bridge,
+            WorkbenchArea area, HandTips tips)
+        {
+            GameObject boardRoot = new GameObject("OrderBoard");
+            boardRoot.transform.SetParent(parent.transform, false);
+            OrderBoard orderBoard = boardRoot.AddComponent<OrderBoard>();
+
+            GameObject board = new GameObject("Board");
+            board.transform.SetParent(boardRoot.transform, false);
+
+            GameObject panel = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            panel.name = "Panel";
+            panel.transform.SetParent(board.transform, false);
+            panel.transform.localPosition = new Vector3(0f, 0.17f, 0.003f);
+            panel.transform.localScale = new Vector3(0.48f, 0.34f, 1f);
+            Object.DestroyImmediate(panel.GetComponent<Collider>());
+            panel.GetComponent<Renderer>().sharedMaterial = CreateUnlitMaterial(new Color(0.06f, 0.06f, 0.08f));
+
+            TextMeshPro title = CreateText(board, "Title", 0.26f, new Vector2(0.44f, 0.04f));
+            title.transform.localPosition = new Vector3(0f, 0.305f, 0f);
+
+            LineRenderer timerBar = CreateLine(board, "TimerBar", 0.008f, Color.white);
+            timerBar.transform.localPosition = new Vector3(0f, 0.27f, -0.001f);
+            timerBar.useWorldSpace = false;
+            timerBar.positionCount = 2;
+            timerBar.numCapVertices = 0;
+
+            TextMeshPro details = CreateText(board, "Details", 0.17f, new Vector2(0.3f, 0.2f));
+            details.transform.localPosition = new Vector3(-0.07f, 0.15f, 0f);
+            details.alignment = TextAlignmentOptions.TopLeft;
+
+            LineRenderer runePreview = CreateLine(board, "RunePreview", 0.004f, new Color(1f, 0.8f, 0.35f));
+            runePreview.transform.localPosition = new Vector3(0.15f, 0.16f, -0.001f);
+            runePreview.useWorldSpace = false;
+
+            TextMeshPro status = CreateText(board, "Status", 0.16f, new Vector2(0.44f, 0.03f));
+            status.transform.localPosition = new Vector3(0f, 0.03f, 0f);
+
+            TextMeshPro feedback = CreateText(board, "Feedback", 0.3f, new Vector2(0.5f, 0.05f));
+            feedback.transform.localPosition = new Vector3(0f, 0.39f, 0f);
+            feedback.gameObject.SetActive(false);
+
+            FingerButton clearButton = CreateFingerButton(boardRoot, "ClearWorkbenchButton", "Сбросить\nверстак",
+                new Color(1f, 0.4f, 0.35f), tips);
+
+            SerializedObject boardObject = new SerializedObject(orderBoard);
+            SetReference(boardObject, "session", session);
+            SetReference(boardObject, "bridge", bridge);
+            SetReference(boardObject, "area", area);
+            SetReference(boardObject, "board", board.transform);
+            SetReference(boardObject, "title", title);
+            SetReference(boardObject, "details", details);
+            SetReference(boardObject, "status", status);
+            SetReference(boardObject, "feedback", feedback);
+            SetReference(boardObject, "timerBar", timerBar);
+            SetReference(boardObject, "runePreview", runePreview);
+            SetReference(boardObject, "clearButton", clearButton);
+            boardObject.ApplyModifiedPropertiesWithoutUndo();
+
+            board.SetActive(false);
+        }
+
+        private static Material CreateUnlitMaterial(Color color)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+            {
+                return null;
+            }
+
+            Material material = new Material(shader);
+            material.color = color;
+            return material;
+        }
+
+        /// <summary>
+        /// Материал кубиков-заглушек. Хранится ассетом: спавнер создаёт кубики
+        /// во время игры, и Shader.Find в сборке не найдёт шейдер, который
+        /// больше ничем не используется.
+        /// </summary>
+        private static Material GetIngredientMaterial()
+        {
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(IngredientMaterialPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null)
+            {
+                return null;
+            }
+
+            if (!AssetDatabase.IsValidFolder(TextMaterialFolder))
+            {
+                AssetDatabase.CreateFolder("Assets/_Project/Art", "Materials");
+            }
+
+            Material material = new Material(shader);
+            material.name = "Ingredient";
+            AssetDatabase.CreateAsset(material, IngredientMaterialPath);
+            return material;
         }
 
         /// <summary>Кнопка — шарик с подписью над ним.</summary>
@@ -353,6 +468,7 @@ namespace RuneWorkbench.Editor
             Material existing = AssetDatabase.LoadAssetAtPath<Material>(TextMaterialPath);
             if (existing != null)
             {
+                HideExtraTextLayers(existing);
                 return existing;
             }
 
@@ -370,6 +486,7 @@ namespace RuneWorkbench.Editor
             Material material = new Material(font.material);
             material.name = "Text_URP";
             material.shader = shader;
+            HideExtraTextLayers(material);
 
             if (!AssetDatabase.IsValidFolder(TextMaterialFolder))
             {
@@ -378,6 +495,28 @@ namespace RuneWorkbench.Editor
 
             AssetDatabase.CreateAsset(material, TextMaterialPath);
             return material;
+        }
+
+        /// <summary>
+        /// Шейдер TMP для URP всегда рисует под буквами три обводки и подложку,
+        /// а включены они или нет, решает только прозрачность их цвета. По
+        /// умолчанию подложка и третья обводка чёрные — текст выглядит
+        /// двойным. Нужны одни буквы, поэтому все эти слои прозрачные.
+        /// </summary>
+        private static void HideExtraTextLayers(Material material)
+        {
+            string[] layerColors = { "_OutlineColor1", "_OutlineColor2", "_OutlineColor3", "_UnderlayColor" };
+            for (int i = 0; i < layerColors.Length; i++)
+            {
+                if (material.HasProperty(layerColors[i]))
+                {
+                    Color color = material.GetColor(layerColors[i]);
+                    color.a = 0f;
+                    material.SetColor(layerColors[i], color);
+                }
+            }
+
+            EditorUtility.SetDirty(material);
         }
 
         /// <summary>

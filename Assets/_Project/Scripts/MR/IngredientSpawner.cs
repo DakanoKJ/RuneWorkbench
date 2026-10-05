@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RuneWorkbench.Core.Data;
+using TMPro;
 using UnityEngine;
 
 namespace RuneWorkbench.MR
@@ -40,6 +41,13 @@ namespace RuneWorkbench.MR
 
         [Header("Подбор")]
         [SerializeField] private float pickupRadius = 0.07f;
+
+        [Header("Подписи")]
+        [Tooltip("Материал текста, который рисуется в обоих глазах. Без него подписей нет")]
+        [SerializeField] private Material labelMaterial;
+
+        [Tooltip("Высота подписи над центром предмета, метры")]
+        [SerializeField] private float labelHeight = 0.07f;
 
         [Header("Запасной вид")]
         [Tooltip("Материал для ингредиентов без префаба — на отладке их обычно нет")]
@@ -170,18 +178,19 @@ namespace RuneWorkbench.MR
             Vector3 normal = area.transform.up;
 
             IngredientData data = catalogue[UnityEngine.Random.Range(0, catalogue.Count)];
-            GameObject instance = CreateVisual(data);
 
-            instance.transform.position = position + normal * surfaceOffset;
-            instance.transform.up = normal;
-            instance.transform.SetParent(transform, true);
+            // Корень без масштаба: внутри сам предмет и подпись над ним,
+            // чтобы размер кубика не растягивал текст.
+            GameObject root = new GameObject("Ingredient_" + data.id);
+            root.transform.SetParent(transform, false);
+            root.transform.SetPositionAndRotation(position + normal * surfaceOffset, area.transform.rotation);
 
-            IngredientPickup pickup = instance.GetComponent<IngredientPickup>();
-            if (pickup == null)
-            {
-                pickup = instance.AddComponent<IngredientPickup>();
-            }
+            GameObject visual = CreateVisual(data);
+            visual.transform.SetParent(root.transform, false);
 
+            CreateLabel(root.transform, data);
+
+            IngredientPickup pickup = root.AddComponent<IngredientPickup>();
             pickup.Bind(data);
             _spawned.Add(pickup);
             return true;
@@ -215,7 +224,7 @@ namespace RuneWorkbench.MR
             }
 
             GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            cube.name = "Ingredient_" + data.id;
+            cube.name = "Visual";
             cube.transform.localScale = Vector3.one * FallbackSize;
 
             Collider collider = cube.GetComponent<Collider>();
@@ -231,6 +240,31 @@ namespace RuneWorkbench.MR
             }
 
             return cube;
+        }
+
+        /// <summary>
+        /// Название над предметом: по одному цвету кубика не понять, что это
+        /// за ингредиент и нужен ли он заказу. Подпись развёрнута к игроку —
+        /// так же, как вся рабочая зона.
+        /// </summary>
+        private void CreateLabel(Transform parent, IngredientData data)
+        {
+            if (labelMaterial == null)
+            {
+                return;
+            }
+
+            GameObject labelObject = new GameObject("Label");
+            labelObject.transform.SetParent(parent, false);
+            labelObject.transform.localPosition = Vector3.up * labelHeight;
+
+            TextMeshPro label = labelObject.AddComponent<TextMeshPro>();
+            label.fontSharedMaterial = labelMaterial;
+            label.rectTransform.sizeDelta = new Vector2(0.14f, 0.03f);
+            label.fontSize = 0.13f;
+            label.alignment = TextAlignmentOptions.Center;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.text = string.IsNullOrEmpty(data.displayName) ? data.id : data.displayName;
         }
 
         private Material CreateFallbackMaterial(IngredientRarity rarity)
