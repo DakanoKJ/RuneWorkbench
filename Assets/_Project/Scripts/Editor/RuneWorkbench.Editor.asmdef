@@ -1,0 +1,24 @@
+{
+    "name": "RuneWorkbench.Editor",
+    "rootNamespace": "RuneWorkbench.Editor",
+    "references": [
+        "RuneWorkbench.Core",
+        "RuneWorkbench.Debug",
+        "RuneWorkbench.MR",
+        "Oculus.VR",
+        "Oculus.VR.Editor",
+        "meta.xr.mrutilitykit",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

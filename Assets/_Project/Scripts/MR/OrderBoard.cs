@@ -1,0 +1,466 @@
+using System.Collections.Generic;
+using System.Text;
+using RuneWorkbench.Core;
+using RuneWorkbench.Core.Crafting;
+using RuneWorkbench.Core.Data;
+using RuneWorkbench.Core.Orders;
+using TMPro;
+using UnityEngine;
+
+namespace RuneWorkbench.MR
+{
+    /// <summary>
+    /// Табличка над дальним краем верстака: текущий заказ, таймер, что уже
+    /// собрано, какую руну чертить, монеты и репутация, отклик на крафт.
+    ///
+    /// Только показывает: слушает события сессии и моста, в логику не
+    /// вмешивается. Единственное действие — кнопка «Сбросить верстак»,
+    /// которая просит мост убрать собранное.
+    /// </summary>
+    public sealed class OrderBoard : MonoBehaviour
+    {
+        [SerializeField] private GameSession session;
+        [SerializeField] private MrGameBridge bridge;
+        [SerializeField] private WorkbenchArea area;
+
+        [Header("Содержимое таблички")]
+        [Tooltip("Всё, что двигается вместе с табличкой")]
+        [SerializeField] private Transform board;
+        [SerializeField] private TMP_Text title;
+        [SerializeField] private TMP_Text details;
+        [SerializeField] private TMP_Text status;
+        [SerializeField] private TMP_Text feedback;
+        [SerializeField] private LineRenderer timerBar;
+        [SerializeField] private LineRenderer runePreview;
+
+        [Tooltip("Убирает с верстака всё собранное — если набрал лишнего")]
+        [SerializeField] private FingerButton clearButton;
+
+        [Header("Размещение")]
+        [Tooltip("Высота низа таблички над столом, метры")]
+        [SerializeField] private float heightAboveTable = 0.12f;
+
+        [Tooltip("Наклон назад, градусы: игрок смотрит на табличку сверху")]
+        [SerializeField] private float tilt = 20f;
+
+        [SerializeField] private float timerBarWidth = 0.42f;
+        [SerializeField] private float runePreviewSize = 0.09f;
+        [SerializeField] private float feedbackDuration = 2.5f;
+
+        private static readonly Color Good = new Color(0.45f, 0.9f, 0.5f);
+        private static readonly Color Bad = new Color(1f, 0.4f, 0.35f);
+        private static readonly Color Warning = new Color(1f, 0.8f, 0.35f);
+
+        private readonly StringBuilder _text = new StringBuilder();
+        private readonly Dictionary<IngredientData, int> _onWorkbench = new Dictionary<IngredientData, int>();
+
+        private RuneData _shownRune;
+        private int _shownSeconds = -1;
+        private float _feedbackUntil;
+        private bool _subscribed;
+
+        private void Start()
+        {
+            if (session == null || !session.IsConfigured)
+            {
+                enabled = false;
+                return;
+            }
+
+            session.Orders.OrderStarted += HandleOrderStarted;
+            session.Orders.OrderCompleted += HandleOrderCompleted;
+            session.Orders.OrderFailed += HandleOrderFailed;
+            session.Score.CurrencyChanged += HandleScoreChanged;
+            session.Score.ReputationChanged += HandleScoreChanged;
+            session.Score.GameOver += HandleGameOver;
+            session.Score.FinalCraftUnlocked += HandleFinalCraftUnlocked;
+
+            if (bridge != null)
+            {
+                bridge.WorkbenchChanged += Refresh;
+                bridge.CraftResolved += HandleCraftResolved;
+            }
+
+            if (area != null)
+            {
+                area.Defined += HandleAreaDefined;
+                area.Cleared += HandleAreaCleared;
+            }
+
+            if (clearButton != null)
+            {
+                clearButton.Pressed += HandleClearPressed;
+            }
+
+            _subscribed = true;
+            SetVisible(area != null && area.IsDefined);
+            Refresh();
+        }
+
+        private void OnDestroy()
+        {
+            if (!_subscribed)
+            {
+                return;
+            }
+
+            session.Orders.OrderStarted -= HandleOrderStarted;
+            session.Orders.OrderCompleted -= HandleOrderCompleted;
+            session.Orders.OrderFailed -= HandleOrderFailed;
+            session.Score.CurrencyChanged -= HandleScoreChanged;
+            session.Score.ReputationChanged -= HandleScoreChanged;
+            session.Score.GameOver -= HandleGameOver;
+            session.Score.FinalCraftUnlocked -= HandleFinalCraftUnlocked;
+
+            if (bridge != null)
+            {
+                bridge.WorkbenchChanged -= Refresh;
+                bridge.CraftResolved -= HandleCraftResolved;
+            }
+
+            if (area != null)
+            {
+                area.Defined -= HandleAreaDefined;
+                area.Cleared -= HandleAreaCleared;
+            }
+
+            if (clearButton != null)
+            {
+                clearButton.Pressed -= HandleClearPressed;
+            }
+        }
+
+        private void Update()
+        {
+            UpdateTimer();
+
+            if (feedback != null && feedback.gameObject.activeSelf && Time.time >= _feedbackUntil)
+            {
+                feedback.gameObject.SetActive(false);
+            }
+        }
+
+        // ---------- Размещение ----------
+
+        private void HandleAreaDefined()
+        {
+            Transform zone = area.transform;
+
+            // Над дальним краем, лицом к игроку и с наклоном назад —
+            // как пюпитр: снизу видна вся зона, сверху читается заказ.
+            Vector3 farEdge = zone.TransformPoint(new Vector3(0f, heightAboveTable, area.Size.y * 0.5f));
+            board.SetPositionAndRotation(farEdge, zone.rotation * Quaternion.Euler(tilt, 0f, 0f));
+
+            if (clearButton != null)
+            {
+                Vector3 local = new Vector3(area.Size.x * 0.5f + 0.08f, 0.1f, -area.Size.y * 0.5f);
+                clearButton.transform.SetPositionAndRotation(zone.TransformPoint(local), zone.rotation);
+            }
+
+            SetVisible(true);
+            Refresh();
+        }
+
+        private void HandleAreaCleared()
+        {
+            SetVisible(false);
+        }
+
+        private void SetVisible(bool visible)
+        {
+            if (board != null)
+            {
+                board.gameObject.SetActive(visible);
+            }
+
+            if (clearButton != null)
+            {
+                clearButton.gameObject.SetActive(visible);
+            }
+        }
+
+        // ---------- События игры ----------
+
+        private void HandleOrderStarted(ActiveOrder order)
+        {
+            Refresh();
+        }
+
+        private void HandleOrderCompleted(RecipeData recipe)
+        {
+            ShowFeedback("Готово! +" + recipe.currencyReward, Good);
+            Refresh();
+        }
+
+        private void HandleOrderFailed(RecipeData recipe, OrderFailReason reason)
+        {
+            // Провал крафта подробнее объясняет CraftResolved — он приходит
+            // следом и перепишет сообщение.
+            ShowFeedback(reason == OrderFailReason.Timeout ? "Время вышло" : "Заказ провален", Bad);
+            Refresh();
+        }
+
+        private void HandleCraftResolved(CraftOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case CraftOutcome.WrongRune:
+                    ShowFeedback("Не та руна", Bad);
+                    break;
+                case CraftOutcome.WrongIngredients:
+                    ShowFeedback("Не те ингредиенты", Bad);
+                    break;
+                case CraftOutcome.RuneNotRecognized:
+                    ShowFeedback("Руна не распознана — начертите ещё раз", Warning);
+                    break;
+                case CraftOutcome.NoActiveOrder:
+                    ShowFeedback("Сейчас нет заказа", Warning);
+                    break;
+            }
+        }
+
+        private void HandleScoreChanged(int value)
+        {
+            Refresh();
+        }
+
+        private void HandleGameOver()
+        {
+            ShowFeedback("Репутация исчерпана", Bad);
+            Refresh();
+        }
+
+        private void HandleFinalCraftUnlocked()
+        {
+            ShowFeedback("Открыт финальный крафт!", Good);
+        }
+
+        private void HandleClearPressed()
+        {
+            if (bridge != null)
+            {
+                bridge.ClearWorkbench();
+            }
+        }
+
+        // ---------- Отрисовка ----------
+
+        private void ShowFeedback(string message, Color color)
+        {
+            if (feedback == null)
+            {
+                return;
+            }
+
+            feedback.text = message;
+            feedback.color = color;
+            feedback.gameObject.SetActive(true);
+            _feedbackUntil = Time.time + feedbackDuration;
+        }
+
+        /// <summary>Перестраивает текст таблички — только по событиям, не каждый кадр.</summary>
+        private void Refresh()
+        {
+            if (!_subscribed)
+            {
+                return;
+            }
+
+            ActiveOrder order = session.Orders.Current;
+            CountWorkbench();
+
+            if (title != null)
+            {
+                title.text = TitleFor(order);
+            }
+
+            if (details != null)
+            {
+                details.text = order != null ? DetailsFor(order.Recipe) : WorkbenchLine();
+            }
+
+            if (status != null)
+            {
+                status.text = string.Format("Монеты: {0}    Репутация: {1}",
+                    session.Score.Currency, session.Score.Reputation);
+            }
+
+            ShowRune(order != null ? order.Recipe.requiredRune : null);
+            _shownSeconds = -1;
+            UpdateTimer();
+        }
+
+        private string TitleFor(ActiveOrder order)
+        {
+            if (session.Score.IsGameOver)
+            {
+                return "Игра окончена";
+            }
+
+            if (order == null)
+            {
+                return session.Orders.IsRunning ? "Ждём следующий заказ…" : "Заказов нет";
+            }
+
+            return order.Recipe.displayName;
+        }
+
+        private string DetailsFor(RecipeData recipe)
+        {
+            _text.Length = 0;
+            _text.Append("Нужно:\n");
+
+            for (int i = 0; i < recipe.ingredients.Count; i++)
+            {
+                IngredientRequirement requirement = recipe.ingredients[i];
+                if (requirement.ingredient == null)
+                {
+                    continue;
+                }
+
+                int have;
+                _onWorkbench.TryGetValue(requirement.ingredient, out have);
+
+                // Собранное с запасом подсвечено зелёным, недостающее — обычным.
+                bool enough = have >= requirement.count;
+                _text.Append(enough ? "<color=#73E680>" : "")
+                    .Append("• ").Append(requirement.ingredient.displayName)
+                    .Append("  ").Append(have).Append('/').Append(requirement.count)
+                    .Append(enough ? "</color>" : "")
+                    .Append('\n');
+            }
+
+            _text.Append("\nРуна: ")
+                .Append(recipe.requiredRune != null ? recipe.requiredRune.displayName : "—")
+                .Append('\n')
+                .Append(WorkbenchLine());
+
+            return _text.ToString();
+        }
+
+        /// <summary>
+        /// Лишнее на верстаке проваливает крафт, поэтому игрок должен видеть
+        /// не только нужное, но и всё, что уже набрал.
+        /// </summary>
+        private string WorkbenchLine()
+        {
+            if (bridge == null || bridge.Workbench.Count == 0)
+            {
+                return "На верстаке пусто";
+            }
+
+            StringBuilder line = new StringBuilder("На верстаке: ");
+            bool first = true;
+            foreach (KeyValuePair<IngredientData, int> entry in _onWorkbench)
+            {
+                if (!first)
+                {
+                    line.Append(", ");
+                }
+
+                line.Append(entry.Key.displayName);
+                if (entry.Value > 1)
+                {
+                    line.Append(" ×").Append(entry.Value);
+                }
+
+                first = false;
+            }
+
+            return line.ToString();
+        }
+
+        private void CountWorkbench()
+        {
+            _onWorkbench.Clear();
+            if (bridge == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<IngredientData> items = bridge.Workbench;
+            for (int i = 0; i < items.Count; i++)
+            {
+                int count;
+                _onWorkbench.TryGetValue(items[i], out count);
+                _onWorkbench[items[i]] = count + 1;
+            }
+        }
+
+        /// <summary>
+        /// Полоска таймера и секунды. Текст меняется раз в секунду, полоска —
+        /// каждый кадр, цвет уходит от зелёного к красному.
+        /// </summary>
+        private void UpdateTimer()
+        {
+            ActiveOrder order = _subscribed ? session.Orders.Current : null;
+
+            if (timerBar != null)
+            {
+                timerBar.enabled = order != null;
+                if (order != null)
+                {
+                    float fill = Mathf.Clamp01(order.NormalizedTimeRemaining);
+                    float left = -timerBarWidth * 0.5f;
+                    timerBar.SetPosition(0, new Vector3(left, 0f, 0f));
+                    timerBar.SetPosition(1, new Vector3(left + timerBarWidth * fill, 0f, 0f));
+
+                    // URP Unlit не берёт цвет вершин, поэтому цвет — через
+                    // материал; экземпляр создаётся один раз при первом обращении.
+                    timerBar.material.color = Color.Lerp(Bad, Good, fill);
+                }
+            }
+
+            if (order == null || title == null)
+            {
+                return;
+            }
+
+            int seconds = Mathf.CeilToInt(order.TimeRemaining);
+            if (seconds != _shownSeconds)
+            {
+                _shownSeconds = seconds;
+                title.text = order.Recipe.displayName + "   " + seconds + " с";
+            }
+        }
+
+        /// <summary>
+        /// Эталонный штрих руны, вписанный в квадрат: по одному названию
+        /// игрок не знает, что чертить.
+        /// </summary>
+        private void ShowRune(RuneData rune)
+        {
+            if (runePreview == null || rune == _shownRune)
+            {
+                return;
+            }
+
+            _shownRune = rune;
+
+            if (rune == null || rune.strokePoints.Count < 2)
+            {
+                runePreview.positionCount = 0;
+                return;
+            }
+
+            Vector2 min = rune.strokePoints[0];
+            Vector2 max = min;
+            for (int i = 1; i < rune.strokePoints.Count; i++)
+            {
+                min = Vector2.Min(min, rune.strokePoints[i]);
+                max = Vector2.Max(max, rune.strokePoints[i]);
+            }
+
+            Vector2 center = (min + max) * 0.5f;
+            float extent = Mathf.Max(max.x - min.x, max.y - min.y);
+            float scale = extent > 0f ? runePreviewSize / extent : 0f;
+
+            runePreview.positionCount = rune.strokePoints.Count;
+            for (int i = 0; i < rune.strokePoints.Count; i++)
+            {
+                Vector2 point = (rune.strokePoints[i] - center) * scale;
+                runePreview.SetPosition(i, new Vector3(point.x, point.y, 0f));
+            }
+        }
+    }
+}

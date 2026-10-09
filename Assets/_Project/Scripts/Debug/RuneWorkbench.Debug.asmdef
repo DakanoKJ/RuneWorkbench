@@ -1,0 +1,16 @@
+{
+    "name": "RuneWorkbench.Debug",
+    "rootNamespace": "RuneWorkbench.Debugging",
+    "references": [
+        "RuneWorkbench.Core"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
