@@ -8,6 +8,10 @@ namespace RuneWorkbench.Core.Data
     [CreateAssetMenu(menuName = "Rune Workbench/Game Balance", fileName = "GameBalance")]
     public sealed class GameBalanceData : ScriptableObject
     {
+        [Tooltip("Монеты на старте: на них покупаются ингредиенты для первых заказов")]
+        [Min(0)]
+        public int startingCurrency = 30;
+
         [Tooltip("Сколько провалов выдерживает игрок до game over")]
         [Min(1)]
         public int startingReputation = 3;

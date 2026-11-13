@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b468d05f39d8b1c48a4e3ea401706dc9, type: 3}
   m_Name: GameBalance
   m_EditorClassIdentifier: RuneWorkbench.Core::RuneWorkbench.Core.Data.GameBalanceData
+  startingCurrency: 30
   startingReputation: 3
   reputationLossPerFailure: 1
   finalCraftCurrencyThreshold: 100

@@ -6,6 +6,7 @@ namespace RuneWorkbench.Core.Scoring
     /// <summary>
     /// Валюта, репутация и два условия конца партии: game over по нулевой
     /// репутации и разблокировка финального крафта по накопленной валюте.
+    /// Валюта ещё и тратится — на ингредиенты в лавке.
     /// О том, что именно игрок сделал правильно или неправильно, не знает.
     /// </summary>
     public sealed class ScoreManager
@@ -34,7 +35,19 @@ namespace RuneWorkbench.Core.Scoring
             }
 
             _balance = balance;
+            Currency = balance.startingCurrency;
             Reputation = balance.startingReputation;
+        }
+
+        /// <summary>Новая партия: стартовые монеты и репутация, финальный крафт снова закрыт.</summary>
+        public void Reset()
+        {
+            Currency = _balance.startingCurrency;
+            Reputation = _balance.startingReputation;
+            IsFinalCraftUnlocked = false;
+
+            CurrencyChanged?.Invoke(Currency);
+            ReputationChanged?.Invoke(Reputation);
         }
 
         public void AddCurrency(int amount)
@@ -52,6 +65,41 @@ namespace RuneWorkbench.Core.Scoring
                 IsFinalCraftUnlocked = true;
                 FinalCraftUnlocked?.Invoke();
             }
+        }
+
+        /// <summary>
+        /// Покупка: списывает монеты, только если их хватает. После конца
+        /// партии ничего не продаётся.
+        /// </summary>
+        public bool TrySpend(int amount)
+        {
+            if (amount < 0 || IsGameOver || Currency < amount)
+            {
+                return false;
+            }
+
+            if (amount > 0)
+            {
+                Currency -= amount;
+                CurrencyChanged?.Invoke(Currency);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Возврат за непригодившиеся покупки. Это не доход, поэтому
+        /// финальный крафт от него не открывается.
+        /// </summary>
+        public void Refund(int amount)
+        {
+            if (amount <= 0)
+            {
+                return;
+            }
+
+            Currency += amount;
+            CurrencyChanged?.Invoke(Currency);
         }
 
         /// <summary>Списывает репутацию за провал заказа. На нуле — конец партии.</summary>

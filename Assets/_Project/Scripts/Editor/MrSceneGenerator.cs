@@ -12,7 +12,7 @@ namespace RuneWorkbench.Editor
 {
     /// <summary>
     /// Собирает MR-сцену: passthrough и руки, MRUK, настройку верстака,
-    /// спавн ингредиентов, черчение рун и игровую сессию.
+    /// лавку ингредиентов, черчение рун и игровую сессию.
     /// </summary>
     public static class MrSceneGenerator
     {
@@ -160,7 +160,7 @@ namespace RuneWorkbench.Editor
 
         /// <summary>
         /// Игровая часть: сессия и мост к ней, рабочая зона и её настройка,
-        /// спавн ингредиентов и черчение руны пальцем.
+        /// лавка, купленное на верстаке и черчение руны пальцем.
         /// </summary>
         private static void CreateGameplay(GameObject leftHand, GameObject rightHand, Transform head)
         {
@@ -172,7 +172,7 @@ namespace RuneWorkbench.Editor
             GameObject mrRoot = new GameObject("MR");
             RoomSurfaces surfaces = mrRoot.AddComponent<RoomSurfaces>();
             HandTips tips = mrRoot.AddComponent<HandTips>();
-            IngredientSpawner spawner = mrRoot.AddComponent<IngredientSpawner>();
+            WorkbenchItems items = mrRoot.AddComponent<WorkbenchItems>();
             TableStrokeInput strokeInput = mrRoot.AddComponent<TableStrokeInput>();
 
             WorkbenchArea area = CreateWorkbenchArea(mrRoot);
@@ -190,13 +190,12 @@ namespace RuneWorkbench.Editor
             SetReference(tipsObject, "rightSkeleton", FindComponent(rightHand, "OVRSkeleton"));
             tipsObject.ApplyModifiedPropertiesWithoutUndo();
 
-            SerializedObject spawnerObject = new SerializedObject(spawner);
-            SetReference(spawnerObject, "area", area);
-            SetReference(spawnerObject, "hands", tips);
-            SetReference(spawnerObject, "labelMaterial", GetStereoTextMaterial());
-            SetReference(spawnerObject, "fallbackMaterial", GetIngredientMaterial());
-            DemoContentGenerator.FillArray(spawnerObject.FindProperty("catalogue"), ingredients);
-            spawnerObject.ApplyModifiedPropertiesWithoutUndo();
+            SerializedObject itemsObject = new SerializedObject(items);
+            SetReference(itemsObject, "area", area);
+            SetReference(itemsObject, "bridge", bridge);
+            SetReference(itemsObject, "labelMaterial", GetStereoTextMaterial());
+            SetReference(itemsObject, "fallbackMaterial", GetIngredientMaterial());
+            itemsObject.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject strokeObject = new SerializedObject(strokeInput);
             SetReference(strokeObject, "area", area);
@@ -214,11 +213,11 @@ namespace RuneWorkbench.Editor
             sessionObject.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject bridgeObject = new SerializedObject(bridge);
-            SetReference(bridgeObject, "spawner", spawner);
             SetReference(bridgeObject, "strokeInput", strokeInput);
             bridgeObject.ApplyModifiedPropertiesWithoutUndo();
 
-            CreateWorkbenchSetup(mrRoot, surfaces, tips, area, spawner, session, head);
+            CreateWorkbenchSetup(mrRoot, surfaces, tips, area, session, head);
+            CreateShop(mrRoot, session, bridge, area, tips, ingredients);
             CreateOrderBoard(mrRoot, session, bridge, area, tips);
         }
 
@@ -240,14 +239,14 @@ namespace RuneWorkbench.Editor
         /// выбора стола из MRUK, отметки углов при ручной разметке.
         /// </summary>
         private static void CreateWorkbenchSetup(GameObject parent, RoomSurfaces surfaces, HandTips tips,
-            WorkbenchArea area, IngredientSpawner spawner, GameSession session, Transform head)
+            WorkbenchArea area, GameSession session, Transform head)
         {
             GameObject setupObject = new GameObject("WorkbenchSetup");
             setupObject.transform.SetParent(parent.transform, false);
             WorkbenchSetup setup = setupObject.AddComponent<WorkbenchSetup>();
 
-            TextMeshPro prompt = CreateText(setupObject, "Prompt", 0.2f, new Vector2(0.45f, 0.15f));
-            prompt.transform.position = new Vector3(0f, 1.4f, 0.6f);
+            TextMeshPro prompt = CreateText(setupObject, "Prompt", 0.2f, new Vector2(0.45f, 0.15f),
+                new Vector3(0f, 1.4f, 0.6f));
 
             Color accept = new Color(0.45f, 0.85f, 0.5f);
             Color manual = new Color(0.4f, 0.7f, 1f);
@@ -265,7 +264,6 @@ namespace RuneWorkbench.Editor
             SetReference(setupSerialized, "room", surfaces);
             SetReference(setupSerialized, "hands", tips);
             SetReference(setupSerialized, "area", area);
-            SetReference(setupSerialized, "spawner", spawner);
             SetReference(setupSerialized, "session", session);
             SetReference(setupSerialized, "head", head);
             SetReference(setupSerialized, "prompt", prompt);
@@ -302,8 +300,7 @@ namespace RuneWorkbench.Editor
             Object.DestroyImmediate(panel.GetComponent<Collider>());
             panel.GetComponent<Renderer>().sharedMaterial = CreateUnlitMaterial(new Color(0.06f, 0.06f, 0.08f));
 
-            TextMeshPro title = CreateText(board, "Title", 0.26f, new Vector2(0.44f, 0.04f));
-            title.transform.localPosition = new Vector3(0f, 0.305f, 0f);
+            TextMeshPro title = CreateText(board, "Title", 0.26f, new Vector2(0.44f, 0.04f), new Vector3(0f, 0.305f, 0f));
 
             LineRenderer timerBar = CreateLine(board, "TimerBar", 0.008f, Color.white);
             timerBar.transform.localPosition = new Vector3(0f, 0.27f, -0.001f);
@@ -311,23 +308,20 @@ namespace RuneWorkbench.Editor
             timerBar.positionCount = 2;
             timerBar.numCapVertices = 0;
 
-            TextMeshPro details = CreateText(board, "Details", 0.17f, new Vector2(0.3f, 0.2f));
-            details.transform.localPosition = new Vector3(-0.07f, 0.15f, 0f);
+            TextMeshPro details = CreateText(board, "Details", 0.17f, new Vector2(0.3f, 0.2f), new Vector3(-0.07f, 0.15f, 0f));
             details.alignment = TextAlignmentOptions.TopLeft;
 
             LineRenderer runePreview = CreateLine(board, "RunePreview", 0.004f, new Color(1f, 0.8f, 0.35f));
             runePreview.transform.localPosition = new Vector3(0.15f, 0.16f, -0.001f);
             runePreview.useWorldSpace = false;
 
-            TextMeshPro status = CreateText(board, "Status", 0.16f, new Vector2(0.44f, 0.03f));
-            status.transform.localPosition = new Vector3(0f, 0.03f, 0f);
+            TextMeshPro status = CreateText(board, "Status", 0.16f, new Vector2(0.44f, 0.03f), new Vector3(0f, 0.03f, 0f));
 
-            TextMeshPro feedback = CreateText(board, "Feedback", 0.3f, new Vector2(0.5f, 0.05f));
-            feedback.transform.localPosition = new Vector3(0f, 0.39f, 0f);
+            TextMeshPro feedback = CreateText(board, "Feedback", 0.3f, new Vector2(0.5f, 0.05f), new Vector3(0f, 0.39f, 0f));
             feedback.gameObject.SetActive(false);
 
-            FingerButton clearButton = CreateFingerButton(boardRoot, "ClearWorkbenchButton", "Сбросить\nверстак",
-                new Color(1f, 0.4f, 0.35f), tips);
+            FingerButton restartButton = CreateFingerButton(boardRoot, "RestartButton", "Заново",
+                new Color(0.45f, 0.85f, 0.5f), tips);
 
             SerializedObject boardObject = new SerializedObject(orderBoard);
             SetReference(boardObject, "session", session);
@@ -340,10 +334,120 @@ namespace RuneWorkbench.Editor
             SetReference(boardObject, "feedback", feedback);
             SetReference(boardObject, "timerBar", timerBar);
             SetReference(boardObject, "runePreview", runePreview);
-            SetReference(boardObject, "clearButton", clearButton);
+            SetReference(boardObject, "restartButton", restartButton);
             boardObject.ApplyModifiedPropertiesWithoutUndo();
 
             board.SetActive(false);
+        }
+
+        /// <summary>
+        /// Лавка: тёмная доска со списком — в каждой строке название и цена
+        /// ингредиента слева и плоская кнопка «Купить» справа. Под списком
+        /// возврат покупок, сверху кошелёк. Начало координат — низ доски по
+        /// центру на уровне стола.
+        /// </summary>
+        private static void CreateShop(GameObject parent, GameSession session, MrGameBridge bridge,
+            WorkbenchArea area, HandTips tips, IngredientData[] ingredients)
+        {
+            const float width = 0.32f;
+            const float rowStep = 0.06f;
+            const float returnRow = 0.05f;
+            const float firstRowAboveReturn = 0.075f;
+
+            GameObject shopRoot = new GameObject("Shop");
+            shopRoot.transform.SetParent(parent.transform, false);
+            IngredientShop shop = shopRoot.AddComponent<IngredientShop>();
+
+            GameObject shelf = new GameObject("Shelf");
+            shelf.transform.SetParent(shopRoot.transform, false);
+
+            float bottomIngredientRow = returnRow + firstRowAboveReturn;
+            float topRow = bottomIngredientRow + (ingredients.Length - 1) * rowStep;
+            float walletHeight = topRow + 0.055f;
+            float panelHeight = walletHeight + 0.03f;
+
+            GameObject panel = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            panel.name = "Panel";
+            panel.transform.SetParent(shelf.transform, false);
+            panel.transform.localPosition = new Vector3(0f, panelHeight * 0.5f, 0.01f);
+            panel.transform.localScale = new Vector3(width, panelHeight, 1f);
+            Object.DestroyImmediate(panel.GetComponent<Collider>());
+            panel.GetComponent<Renderer>().sharedMaterial = CreateUnlitMaterial(new Color(0.06f, 0.06f, 0.08f));
+
+            TextMeshPro wallet = CreateText(shelf, "Wallet", 0.18f, new Vector2(width - 0.02f, 0.03f),
+                new Vector3(0f, walletHeight, 0f));
+
+            SerializedObject shopObject = new SerializedObject(shop);
+            SerializedProperty slots = shopObject.FindProperty("slots");
+            slots.arraySize = ingredients.Length;
+
+            Color buy = new Color(0.2f, 0.55f, 0.3f);
+
+            for (int i = 0; i < ingredients.Length; i++)
+            {
+                IngredientData ingredient = ingredients[i];
+                float y = topRow - i * rowStep;
+
+                TextMeshPro name = CreateText(shelf, "Name_" + ingredient.id, 0.16f, new Vector2(0.19f, 0.05f),
+                    new Vector3(-0.055f, y, 0f));
+                name.alignment = TextAlignmentOptions.Left;
+                name.text = ingredient.displayName;
+
+                FingerButton button = CreateFlatButton(shelf, "Buy_" + ingredient.id, "Купить",
+                    new Vector2(0.09f, 0.035f), buy, tips);
+                button.transform.localPosition = new Vector3(0.1f, y, 0f);
+
+                SerializedProperty slot = slots.GetArrayElementAtIndex(i);
+                slot.FindPropertyRelative("ingredient").objectReferenceValue = ingredient;
+                slot.FindPropertyRelative("button").objectReferenceValue = button;
+                slot.FindPropertyRelative("label").objectReferenceValue = name;
+            }
+
+            FingerButton returnButton = CreateFlatButton(shelf, "ReturnButton", "Вернуть покупки",
+                new Vector2(0.2f, 0.035f), new Color(0.7f, 0.25f, 0.22f), tips);
+            returnButton.transform.localPosition = new Vector3(0f, returnRow, 0f);
+
+            SetReference(shopObject, "returnButton", returnButton);
+            SetReference(shopObject, "session", session);
+            SetReference(shopObject, "bridge", bridge);
+            SetReference(shopObject, "area", area);
+            SetReference(shopObject, "shelf", shelf.transform);
+            SetReference(shopObject, "wallet", wallet);
+            shopObject.ApplyModifiedPropertiesWithoutUndo();
+
+            shelf.SetActive(false);
+        }
+
+        /// <summary>
+        /// Плоская кнопка — цветная табличка с надписью. Нажимается в любом
+        /// месте таблички: чувствительная коробка чуть шире самой кнопки и
+        /// захватывает несколько сантиметров перед ней и за ней.
+        /// </summary>
+        private static FingerButton CreateFlatButton(GameObject parent, string name, string label, Vector2 size,
+            Color color, HandTips tips)
+        {
+            GameObject buttonObject = new GameObject(name);
+            buttonObject.transform.SetParent(parent.transform, false);
+
+            GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plate.name = "Visual";
+            plate.transform.SetParent(buttonObject.transform, false);
+            plate.transform.localScale = new Vector3(size.x, size.y, 0.008f);
+            Object.DestroyImmediate(plate.GetComponent<Collider>());
+            plate.GetComponent<Renderer>().sharedMaterial = CreateUnlitMaterial(color);
+
+            // Надпись чуть перед табличкой, чтобы не тонула в ней.
+            TextMeshPro text = CreateText(buttonObject, "Label", 0.17f, size, new Vector3(0f, 0f, -0.006f));
+            text.text = label;
+
+            FingerButton button = buttonObject.AddComponent<FingerButton>();
+            SerializedObject buttonSerialized = new SerializedObject(button);
+            SetReference(buttonSerialized, "hands", tips);
+            SetReference(buttonSerialized, "visual", plate.transform);
+            buttonSerialized.FindProperty("box").vector3Value = new Vector3(size.x + 0.01f, size.y + 0.01f, 0.06f);
+            buttonSerialized.ApplyModifiedPropertiesWithoutUndo();
+
+            return button;
         }
 
         private static Material CreateUnlitMaterial(Color color)
@@ -396,8 +500,7 @@ namespace RuneWorkbench.Editor
             buttonObject.transform.SetParent(parent.transform, false);
 
             GameObject sphere = CreateSphere(buttonObject, "Visual", 0.05f, color);
-            TextMeshPro text = CreateText(buttonObject, "Label", 0.2f, new Vector2(0.15f, 0.06f));
-            text.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            TextMeshPro text = CreateText(buttonObject, "Label", 0.2f, new Vector2(0.15f, 0.06f), new Vector3(0f, 0.06f, 0f));
             text.text = label;
 
             FingerButton button = buttonObject.AddComponent<FingerButton>();
@@ -434,11 +537,22 @@ namespace RuneWorkbench.Editor
         /// <summary>
         /// Текст в пространстве. У TextMeshPro в мире высота строки примерно
         /// fontSize / 10 метров.
+        ///
+        /// Позицию задаёт обычный объект-держатель, а сам текст стоит в нём
+        /// в нуле. У RectTransform под обычным Transform x и y хранятся в
+        /// anchoredPosition, и присвоенный в редакторе localPosition в сцену
+        /// не записывается: после загрузки все надписи оказывались в начале
+        /// координат родителя и наезжали друг на друга.
         /// </summary>
-        private static TextMeshPro CreateText(GameObject parent, string name, float fontSize, Vector2 size)
+        private static TextMeshPro CreateText(GameObject parent, string name, float fontSize, Vector2 size,
+            Vector3 localPosition)
         {
-            GameObject textObject = new GameObject(name);
-            textObject.transform.SetParent(parent.transform, false);
+            GameObject holder = new GameObject(name);
+            holder.transform.SetParent(parent.transform, false);
+            holder.transform.localPosition = localPosition;
+
+            GameObject textObject = new GameObject("Text");
+            textObject.transform.SetParent(holder.transform, false);
 
             TextMeshPro text = textObject.AddComponent<TextMeshPro>();
 

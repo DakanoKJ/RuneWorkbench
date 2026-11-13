@@ -12,9 +12,11 @@ namespace RuneWorkbench.Tests
     {
         private readonly List<Object> _created = new List<Object>();
 
-        public GameBalanceData Balance(int reputation = 3, int ordersPerTier = 3, float pause = 0f, int finalCraftThreshold = 100)
+        public GameBalanceData Balance(int reputation = 3, int ordersPerTier = 3, float pause = 0f, int finalCraftThreshold = 100,
+            int startingCurrency = 0)
         {
             GameBalanceData balance = Track(ScriptableObject.CreateInstance<GameBalanceData>());
+            balance.startingCurrency = startingCurrency;
             balance.startingReputation = reputation;
             balance.reputationLossPerFailure = 1;
             balance.ordersPerTier = ordersPerTier;

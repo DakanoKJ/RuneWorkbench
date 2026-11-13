@@ -112,6 +112,27 @@ namespace RuneWorkbench.Tests
             Assert.That(orders.IsRunning, Is.False);
         }
 
+        [Test]
+        public void Reset_СбрасываетПрогрессиюИОстанавливаетВыдачу()
+        {
+            RuneData rune = _assets.Rune("ansuz");
+            RecipeData easy = _assets.Recipe("easy", rune);
+            RecipeData hard = _assets.Recipe("hard", rune, tier: 1);
+            OrderManager orders = NewManager(_assets.Balance(ordersPerTier: 1), easy, hard);
+
+            orders.Begin();
+            orders.CompleteCurrent();
+            Assert.That(orders.CurrentTier, Is.EqualTo(1));
+
+            orders.Reset();
+            Assert.That(orders.IsRunning, Is.False);
+            Assert.That(orders.Current, Is.Null);
+            Assert.That(orders.CompletedOrders, Is.EqualTo(0));
+
+            orders.Begin();
+            Assert.That(orders.Current.Recipe, Is.SameAs(easy), "новая партия начинается с первого тира");
+        }
+
         private OrderManager NewManager(GameBalanceData balance, params RecipeData[] recipes)
         {
             return new OrderManager(new List<RecipeData>(recipes), balance, new FirstChoiceRandom());

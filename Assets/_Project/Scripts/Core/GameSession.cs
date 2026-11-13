@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using RuneWorkbench.Core.Common;
 using RuneWorkbench.Core.Crafting;
@@ -36,6 +37,9 @@ namespace RuneWorkbench.Core
         {
             get { return Orders != null; }
         }
+
+        /// <summary>Партия началась заново — MR-слою пора убрать всё со стола.</summary>
+        public event Action Restarted;
 
         private void Awake()
         {
@@ -96,6 +100,24 @@ namespace RuneWorkbench.Core
             {
                 Orders.Begin();
             }
+        }
+
+        /// <summary>
+        /// Новая партия после game over (или в любой момент): монеты,
+        /// репутация и прогрессия сложности — с нуля, и сразу первый заказ.
+        /// </summary>
+        public void Restart()
+        {
+            if (!IsConfigured)
+            {
+                return;
+            }
+
+            Score.Reset();
+            Orders.Reset();
+            IsPaused = false;
+            Restarted?.Invoke();
+            Orders.Begin();
         }
 
         /// <summary>

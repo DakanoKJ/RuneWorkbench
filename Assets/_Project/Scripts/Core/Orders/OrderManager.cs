@@ -61,6 +61,14 @@ namespace RuneWorkbench.Core.Orders
             _pauseRemaining = 0f;
         }
 
+        /// <summary>Новая партия: прогрессия сложности с нуля. Выдачу запускает Begin.</summary>
+        public void Reset()
+        {
+            Stop();
+            CompletedOrders = 0;
+            _previousRecipe = null;
+        }
+
         public void Tick(float deltaTime)
         {
             if (!IsRunning)

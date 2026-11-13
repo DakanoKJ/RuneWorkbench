@@ -74,5 +74,62 @@ namespace RuneWorkbench.Tests
 
             Assert.That(score.Currency, Is.EqualTo(0));
         }
+
+        [Test]
+        public void TrySpend_СписываетТолькоЕслиХватает()
+        {
+            ScoreManager score = new ScoreManager(_assets.Balance(startingCurrency: 10));
+
+            Assert.That(score.TrySpend(4), Is.True);
+            Assert.That(score.Currency, Is.EqualTo(6));
+
+            Assert.That(score.TrySpend(7), Is.False);
+            Assert.That(score.Currency, Is.EqualTo(6), "неудачная покупка ничего не списывает");
+        }
+
+        [Test]
+        public void TrySpend_ПослеGameOver_НеПродаёт()
+        {
+            ScoreManager score = new ScoreManager(_assets.Balance(reputation: 1, startingCurrency: 10));
+
+            score.ApplyFailure();
+
+            Assert.That(score.TrySpend(1), Is.False);
+            Assert.That(score.Currency, Is.EqualTo(10));
+        }
+
+        [Test]
+        public void Refund_ВозвращаетМонеты_НоФинальныйКрафтНеОткрывает()
+        {
+            ScoreManager score = new ScoreManager(_assets.Balance(finalCraftThreshold: 20, startingCurrency: 20));
+
+            score.TrySpend(15);
+            score.Refund(15);
+
+            Assert.That(score.Currency, Is.EqualTo(20));
+            Assert.That(score.IsFinalCraftUnlocked, Is.False);
+        }
+
+        [Test]
+        public void Reset_ВозвращаетСтартовыеЗначения()
+        {
+            ScoreManager score = new ScoreManager(_assets.Balance(reputation: 1, finalCraftThreshold: 20, startingCurrency: 5));
+            score.AddCurrency(30);
+            score.ApplyFailure();
+
+            int currencyEvents = 0;
+            int reputationEvents = 0;
+            score.CurrencyChanged += value => currencyEvents++;
+            score.ReputationChanged += value => reputationEvents++;
+
+            score.Reset();
+
+            Assert.That(score.Currency, Is.EqualTo(5));
+            Assert.That(score.Reputation, Is.EqualTo(1));
+            Assert.That(score.IsGameOver, Is.False);
+            Assert.That(score.IsFinalCraftUnlocked, Is.False);
+            Assert.That(currencyEvents, Is.EqualTo(1), "UI должен узнать о новых значениях");
+            Assert.That(reputationEvents, Is.EqualTo(1));
+        }
     }
 }

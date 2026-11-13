@@ -24,10 +24,10 @@ namespace RuneWorkbench.Editor
 
         public static readonly string[] IngredientPaths =
         {
-            DataRoot + "/Ingredients/herb.asset",
-            DataRoot + "/Ingredients/crystal.asset",
-            DataRoot + "/Ingredients/feather.asset",
-            DataRoot + "/Ingredients/coal.asset"
+            DataRoot + "/Ingredients/glow_mushroom.asset",
+            DataRoot + "/Ingredients/mana_crystal.asset",
+            DataRoot + "/Ingredients/phoenix_feather.asset",
+            DataRoot + "/Ingredients/newt_eye.asset"
         };
 
         public static readonly string[] RunePaths =
@@ -57,6 +57,7 @@ namespace RuneWorkbench.Editor
         public static void CreateAssets()
         {
             GameBalanceData balance = GetOrCreate<GameBalanceData>(BalancePath);
+            balance.startingCurrency = 30;
             balance.startingReputation = 3;
             balance.reputationLossPerFailure = 1;
             balance.finalCraftCurrencyThreshold = 100;
@@ -64,21 +65,27 @@ namespace RuneWorkbench.Editor
             balance.pauseBetweenOrders = 2f;
             EditorUtility.SetDirty(balance);
 
-            IngredientData herb = Ingredient(IngredientPaths[0], "herb", "Трава", IngredientRarity.Common);
-            IngredientData crystal = Ingredient(IngredientPaths[1], "crystal", "Кристалл", IngredientRarity.Rare);
-            IngredientData feather = Ingredient(IngredientPaths[2], "feather", "Перо", IngredientRarity.Uncommon);
-            IngredientData coal = Ingredient(IngredientPaths[3], "coal", "Уголь", IngredientRarity.Common);
+            // Цены подобраны так, чтобы любой заказ окупался, но ошибка
+            // стоила ощутимо: потраченное на проваленный крафт не вернуть.
+            IngredientData mushroom = Ingredient(IngredientPaths[0], "glow_mushroom", "Светящийся гриб",
+                IngredientRarity.Common, 2, "GlowMushroom");
+            IngredientData crystal = Ingredient(IngredientPaths[1], "mana_crystal", "Кристалл маны",
+                IngredientRarity.Rare, 5, "ManaCrystal");
+            IngredientData feather = Ingredient(IngredientPaths[2], "phoenix_feather", "Перо феникса",
+                IngredientRarity.Uncommon, 4, "PhoenixFeather");
+            IngredientData eye = Ingredient(IngredientPaths[3], "newt_eye", "Глаз тритона",
+                IngredientRarity.Common, 2, "NewtEye");
 
             RuneData circle = Rune(RunePaths[0], "sowilo", "Соулу", Circle(60f));
             RuneData corner = Rune(RunePaths[1], "kenaz", "Кеназ", Corner(70f));
             RuneData triangle = Rune(RunePaths[2], "thurisaz", "Турисаз", Triangle(80f));
 
             Recipe(RecipePaths[0], "amulet", "Амулет света", circle, 0, 90f, 15,
-                Need(herb, 2), Need(crystal, 1));
+                Need(mushroom, 2), Need(crystal, 1));
             Recipe(RecipePaths[1], "torch", "Вечный факел", corner, 0, 75f, 20,
-                Need(coal, 2), Need(feather, 1));
+                Need(eye, 2), Need(feather, 1));
             Recipe(RecipePaths[2], "ward", "Оберег странника", triangle, 1, 60f, 35,
-                Need(crystal, 2), Need(feather, 1), Need(herb, 1));
+                Need(crystal, 2), Need(feather, 1), Need(mushroom, 1));
 
             AssetDatabase.SaveAssets();
         }
@@ -141,12 +148,19 @@ namespace RuneWorkbench.Editor
             }
         }
 
-        private static IngredientData Ingredient(string path, string id, string displayName, IngredientRarity rarity)
+        /// <summary>
+        /// Модель подключается по имени из Blender (ING_{model}.fbx); если её
+        /// нет, ингредиент остаётся кубиком.
+        /// </summary>
+        private static IngredientData Ingredient(string path, string id, string displayName, IngredientRarity rarity,
+            int price, string model)
         {
             IngredientData ingredient = GetOrCreate<IngredientData>(path);
             ingredient.id = id;
             ingredient.displayName = displayName;
             ingredient.rarity = rarity;
+            ingredient.price = price;
+            ingredient.prefab = IngredientArt.GetOrCreatePrefab(model);
             EditorUtility.SetDirty(ingredient);
             return ingredient;
         }

@@ -11,10 +11,14 @@ namespace RuneWorkbench.Core.Data
         public string id;
         public string displayName;
 
-        [Tooltip("Префаб, который IngredientSpawner размещает на поверхностях комнаты")]
+        [Tooltip("Модель предмета на верстаке; без неё — цветной кубик по редкости")]
         public GameObject prefab;
 
         public Sprite icon;
         public IngredientRarity rarity = IngredientRarity.Common;
+
+        [Tooltip("Цена в лавке, монеты")]
+        [Min(0)]
+        public int price = 5;
     }
 }

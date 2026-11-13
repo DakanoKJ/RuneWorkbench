@@ -75,25 +75,6 @@ namespace RuneWorkbench.MR
             return true;
         }
 
-        /// <summary>
-        /// Случайная точка на поверхности в полосе вдоль дальнего края.
-        /// Ближняя часть остаётся свободной для черчения, иначе палец
-        /// в щипке то и дело задевал бы предметы.
-        /// </summary>
-        public Vector3 RandomPointInFarStrip(float stripDepth, float margin)
-        {
-            float halfWidth = Mathf.Max(0f, Size.x * 0.5f - margin);
-            float farZ = Size.y * 0.5f - margin;
-            float nearZ = Mathf.Min(farZ, Size.y * 0.5f - stripDepth);
-
-            Vector3 local = new Vector3(
-                UnityEngine.Random.Range(-halfWidth, halfWidth),
-                0f,
-                UnityEngine.Random.Range(nearZ, farZ));
-
-            return transform.TransformPoint(local);
-        }
-
         private void UpdateOutline()
         {
             if (outline == null)

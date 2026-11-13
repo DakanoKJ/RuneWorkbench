@@ -5,8 +5,11 @@ namespace RuneWorkbench.MR
 {
     /// <summary>
     /// Кнопка в воздухе, которую нажимают кончиком пальца: достаточно
-    /// задержать палец внутри сферы. Задержка отсекает случайные касания,
-    /// когда рука просто проходит мимо.
+    /// задержать палец внутри чувствительной зоны. Задержка отсекает
+    /// случайные касания, когда рука просто проходит мимо.
+    ///
+    /// Зона — сфера для круглых кнопок или коробка для плоских: тогда
+    /// жать можно в любое место таблички, а не только в её центр.
     /// </summary>
     public sealed class FingerButton : MonoBehaviour
     {
@@ -15,6 +18,10 @@ namespace RuneWorkbench.MR
 
         [Tooltip("Радиус чувствительной сферы, метры")]
         [SerializeField] private float radius = 0.04f;
+
+        [Tooltip("Если задан — плоская кнопка: чувствительная коробка в осях кнопки " +
+                 "вместо сферы. Глубина с запасом, чтобы палец засчитывался чуть перед плоскостью")]
+        [SerializeField] private Vector3 box;
 
         [Tooltip("Сколько держать палец внутри, секунды")]
         [SerializeField] private float holdTime = 0.35f;
@@ -51,7 +58,7 @@ namespace RuneWorkbench.MR
             var tips = hands.IndexTips;
             for (int i = 0; i < tips.Count; i++)
             {
-                if ((tips[i].position - transform.position).sqrMagnitude <= radius * radius)
+                if (Contains(tips[i].position))
                 {
                     inside = true;
                     break;
@@ -81,6 +88,19 @@ namespace RuneWorkbench.MR
                 _pressed = true;
                 Pressed?.Invoke();
             }
+        }
+
+        private bool Contains(Vector3 point)
+        {
+            if (box == Vector3.zero)
+            {
+                return (point - transform.position).sqrMagnitude <= radius * radius;
+            }
+
+            Vector3 local = transform.InverseTransformPoint(point);
+            return Mathf.Abs(local.x) <= box.x * 0.5f &&
+                   Mathf.Abs(local.y) <= box.y * 0.5f &&
+                   Mathf.Abs(local.z) <= box.z * 0.5f;
         }
 
         /// <summary>Кнопка чуть сжимается, пока палец внутри, — видно, что нажатие идёт.</summary>

@@ -8,7 +8,7 @@ using UnityEngine;
 namespace RuneWorkbench.MR
 {
     /// <summary>
-    /// Связывает MR-слой с игровой логикой: подобранные в комнате предметы
+    /// Связывает MR-слой с игровой логикой: купленные в лавке предметы
     /// копятся на верстаке, начерченная на столе руна отправляется в сессию.
     ///
     /// Сама логика заказов остаётся платформенно независимой — этот мост
@@ -17,7 +17,6 @@ namespace RuneWorkbench.MR
     [RequireComponent(typeof(GameSession))]
     public sealed class MrGameBridge : MonoBehaviour
     {
-        [SerializeField] private IngredientSpawner spawner;
         [SerializeField] private TableStrokeInput strokeInput;
 
         private readonly List<IngredientData> _workbench = new List<IngredientData>();
@@ -33,6 +32,9 @@ namespace RuneWorkbench.MR
         public event Action WorkbenchChanged;
         public event Action<CraftOutcome> CraftResolved;
 
+        /// <summary>Покупка не прошла: не хватило монет или партия окончена.</summary>
+        public event Action<IngredientData> PurchaseRejected;
+
         private void Awake()
         {
             _session = GetComponent<GameSession>();
@@ -40,31 +42,77 @@ namespace RuneWorkbench.MR
 
         private void OnEnable()
         {
-            if (spawner != null)
-            {
-                spawner.Collected += HandleIngredientCollected;
-            }
-
             if (strokeInput != null)
             {
                 strokeInput.StrokeFinished += HandleStrokeFinished;
             }
+
+            _session.Restarted += HandleRestarted;
         }
 
         private void OnDisable()
         {
-            if (spawner != null)
-            {
-                spawner.Collected -= HandleIngredientCollected;
-            }
-
             if (strokeInput != null)
             {
                 strokeInput.StrokeFinished -= HandleStrokeFinished;
             }
+
+            _session.Restarted -= HandleRestarted;
         }
 
-        public void ClearWorkbench()
+        public bool CanAfford(IngredientData ingredient)
+        {
+            return ingredient != null && _session.IsConfigured &&
+                   !_session.Score.IsGameOver && _session.Score.Currency >= ingredient.price;
+        }
+
+        /// <summary>Покупка в лавке: монеты списываются, предмет ложится на верстак.</summary>
+        public bool TryBuy(IngredientData ingredient)
+        {
+            if (ingredient == null || !_session.IsConfigured)
+            {
+                return false;
+            }
+
+            if (!_session.Score.TrySpend(ingredient.price))
+            {
+                PurchaseRejected?.Invoke(ingredient);
+                return false;
+            }
+
+            _workbench.Add(ingredient);
+            WorkbenchChanged?.Invoke();
+            return true;
+        }
+
+        /// <summary>
+        /// Игрок набрал лишнего: всё с верстака уходит обратно в лавку,
+        /// монеты возвращаются полностью.
+        /// </summary>
+        public void ReturnAll()
+        {
+            if (_workbench.Count == 0)
+            {
+                return;
+            }
+
+            int refund = 0;
+            for (int i = 0; i < _workbench.Count; i++)
+            {
+                refund += _workbench[i].price;
+            }
+
+            _workbench.Clear();
+            if (_session.IsConfigured)
+            {
+                _session.Score.Refund(refund);
+            }
+
+            WorkbenchChanged?.Invoke();
+        }
+
+        /// <summary>Убирает собранное без возврата — предметы ушли в крафт.</summary>
+        private void ConsumeWorkbench()
         {
             if (_workbench.Count == 0)
             {
@@ -75,15 +123,9 @@ namespace RuneWorkbench.MR
             WorkbenchChanged?.Invoke();
         }
 
-        private void HandleIngredientCollected(IngredientData ingredient)
+        private void HandleRestarted()
         {
-            if (ingredient == null)
-            {
-                return;
-            }
-
-            _workbench.Add(ingredient);
-            WorkbenchChanged?.Invoke();
+            ConsumeWorkbench();
         }
 
         private void HandleStrokeFinished(IReadOnlyList<Vector2> stroke)
@@ -96,11 +138,12 @@ namespace RuneWorkbench.MR
             CraftOutcome outcome = _session.SubmitStroke(stroke, _workbench);
             CraftResolved?.Invoke(outcome);
 
-            // Нераспознанный штрих не тратит собранное: игрок просто
-            // начертил неразборчиво и может повторить.
-            if (outcome != CraftOutcome.RuneNotRecognized)
+            // Предметы тратятся только на настоящую попытку крафта. Неразборчивая
+            // руна или руна в паузе между заказами ничего не стоят: собранное
+            // остаётся, игрок просто повторяет.
+            if (outcome != CraftOutcome.RuneNotRecognized && outcome != CraftOutcome.NoActiveOrder)
             {
-                ClearWorkbench();
+                ConsumeWorkbench();
             }
         }
     }

@@ -14,8 +14,8 @@ namespace RuneWorkbench.MR
     /// собрано, какую руну чертить, монеты и репутация, отклик на крафт.
     ///
     /// Только показывает: слушает события сессии и моста, в логику не
-    /// вмешивается. Единственное действие — кнопка «Сбросить верстак»,
-    /// которая просит мост убрать собранное.
+    /// вмешивается. Единственное действие — кнопка «Заново» после конца
+    /// партии.
     /// </summary>
     public sealed class OrderBoard : MonoBehaviour
     {
@@ -33,8 +33,8 @@ namespace RuneWorkbench.MR
         [SerializeField] private LineRenderer timerBar;
         [SerializeField] private LineRenderer runePreview;
 
-        [Tooltip("Убирает с верстака всё собранное — если набрал лишнего")]
-        [SerializeField] private FingerButton clearButton;
+        [Tooltip("Появляется у ближнего края стола, когда партия окончена")]
+        [SerializeField] private FingerButton restartButton;
 
         [Header("Размещение")]
         [Tooltip("Высота низа таблички над столом, метры")]
@@ -74,11 +74,13 @@ namespace RuneWorkbench.MR
             session.Score.ReputationChanged += HandleScoreChanged;
             session.Score.GameOver += HandleGameOver;
             session.Score.FinalCraftUnlocked += HandleFinalCraftUnlocked;
+            session.Restarted += HandleRestarted;
 
             if (bridge != null)
             {
                 bridge.WorkbenchChanged += Refresh;
                 bridge.CraftResolved += HandleCraftResolved;
+                bridge.PurchaseRejected += HandlePurchaseRejected;
             }
 
             if (area != null)
@@ -87,9 +89,9 @@ namespace RuneWorkbench.MR
                 area.Cleared += HandleAreaCleared;
             }
 
-            if (clearButton != null)
+            if (restartButton != null)
             {
-                clearButton.Pressed += HandleClearPressed;
+                restartButton.Pressed += HandleRestartPressed;
             }
 
             _subscribed = true;
@@ -111,11 +113,13 @@ namespace RuneWorkbench.MR
             session.Score.ReputationChanged -= HandleScoreChanged;
             session.Score.GameOver -= HandleGameOver;
             session.Score.FinalCraftUnlocked -= HandleFinalCraftUnlocked;
+            session.Restarted -= HandleRestarted;
 
             if (bridge != null)
             {
                 bridge.WorkbenchChanged -= Refresh;
                 bridge.CraftResolved -= HandleCraftResolved;
+                bridge.PurchaseRejected -= HandlePurchaseRejected;
             }
 
             if (area != null)
@@ -124,9 +128,9 @@ namespace RuneWorkbench.MR
                 area.Cleared -= HandleAreaCleared;
             }
 
-            if (clearButton != null)
+            if (restartButton != null)
             {
-                clearButton.Pressed -= HandleClearPressed;
+                restartButton.Pressed -= HandleRestartPressed;
             }
         }
 
@@ -151,10 +155,12 @@ namespace RuneWorkbench.MR
             Vector3 farEdge = zone.TransformPoint(new Vector3(0f, heightAboveTable, area.Size.y * 0.5f));
             board.SetPositionAndRotation(farEdge, zone.rotation * Quaternion.Euler(tilt, 0f, 0f));
 
-            if (clearButton != null)
+            // «Заново» — над серединой ближнего края: после конца партии
+            // руны не чертят, и кнопка никому не мешает.
+            if (restartButton != null)
             {
-                Vector3 local = new Vector3(area.Size.x * 0.5f + 0.08f, 0.1f, -area.Size.y * 0.5f);
-                clearButton.transform.SetPositionAndRotation(zone.TransformPoint(local), zone.rotation);
+                Vector3 local = new Vector3(0f, 0.12f, -area.Size.y * 0.5f);
+                restartButton.transform.SetPositionAndRotation(zone.TransformPoint(local), zone.rotation);
             }
 
             SetVisible(true);
@@ -173,10 +179,18 @@ namespace RuneWorkbench.MR
                 board.gameObject.SetActive(visible);
             }
 
-            if (clearButton != null)
+            UpdateRestartButton();
+        }
+
+        private void UpdateRestartButton()
+        {
+            if (restartButton == null)
             {
-                clearButton.gameObject.SetActive(visible);
+                return;
             }
+
+            bool boardShown = board != null && board.gameObject.activeSelf;
+            restartButton.gameObject.SetActive(boardShown && session.Score.IsGameOver);
         }
 
         // ---------- События игры ----------
@@ -228,6 +242,19 @@ namespace RuneWorkbench.MR
         {
             ShowFeedback("Репутация исчерпана", Bad);
             Refresh();
+            UpdateRestartButton();
+        }
+
+        private void HandleRestarted()
+        {
+            ShowFeedback("Новая партия", Good);
+            Refresh();
+            UpdateRestartButton();
+        }
+
+        private void HandlePurchaseRejected(IngredientData ingredient)
+        {
+            ShowFeedback(session.Score.IsGameOver ? "Партия окончена" : "Не хватает монет", Warning);
         }
 
         private void HandleFinalCraftUnlocked()
@@ -235,11 +262,11 @@ namespace RuneWorkbench.MR
             ShowFeedback("Открыт финальный крафт!", Good);
         }
 
-        private void HandleClearPressed()
+        private void HandleRestartPressed()
         {
-            if (bridge != null)
+            if (session.Score.IsGameOver)
             {
-                bridge.ClearWorkbench();
+                session.Restart();
             }
         }
 
@@ -276,7 +303,15 @@ namespace RuneWorkbench.MR
 
             if (details != null)
             {
-                details.text = order != null ? DetailsFor(order.Recipe) : WorkbenchLine();
+                if (session.Score.IsGameOver)
+                {
+                    details.text = "Выполнено заказов: " + session.Orders.CompletedOrders +
+                                   "\n\nЧтобы сыграть ещё, задержите палец на кнопке «Заново» у края стола";
+                }
+                else
+                {
+                    details.text = order != null ? DetailsFor(order.Recipe) : WorkbenchLine();
+                }
             }
 
             if (status != null)

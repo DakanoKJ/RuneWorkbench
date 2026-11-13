@@ -15,7 +15,7 @@ namespace RuneWorkbench.MR
     /// Отметка — именно щипок, а не неподвижный палец: рука, спокойно
     /// лежащая на столе, иначе сама размечала бы углы.
     ///
-    /// Только когда зона готова, стартует сессия и появляются ингредиенты.
+    /// Только когда зона готова, стартует сессия и открывается лавка.
     /// Кнопка «Переставить стол» возвращает к выбору стола посреди игры:
     /// заказ на это время ставится на паузу, а собранное остаётся при игроке.
     /// </summary>
@@ -33,7 +33,6 @@ namespace RuneWorkbench.MR
         [SerializeField] private RoomSurfaces room;
         [SerializeField] private HandTips hands;
         [SerializeField] private WorkbenchArea area;
-        [SerializeField] private IngredientSpawner spawner;
         [SerializeField] private GameSession session;
 
         [Tooltip("Центральный глаз рига: от него размещается подсказка")]
@@ -368,11 +367,6 @@ namespace RuneWorkbench.MR
             // Подсказка ещё пару секунд висит, потом исчезает.
             Invoke(nameof(HidePrompt), 2f);
 
-            if (spawner != null)
-            {
-                spawner.Refill();
-            }
-
             PlaceRemarkButton();
             SetActive(RemarkTransform(), true);
 
@@ -393,8 +387,8 @@ namespace RuneWorkbench.MR
         }
 
         /// <summary>
-        /// Игрок решил переставить верстак: время заказа стоит, предметы
-        /// убираются вместе с зоной, и выбор стола начинается заново.
+        /// Игрок решил переставить верстак: время заказа стоит, купленное
+        /// остаётся за игроком и ляжет на новый стол, выбор стола начинается заново.
         /// </summary>
         private void HandleRemark()
         {

@@ -10,10 +10,11 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 993f5420d6a2da7418752afe6caf3005, type: 3}
-  m_Name: coal
+  m_Name: crystal
   m_EditorClassIdentifier: RuneWorkbench.Core::RuneWorkbench.Core.Data.IngredientData
-  id: coal
-  displayName: "\u0423\u0433\u043E\u043B\u044C"
-  prefab: {fileID: 0}
+  id: mana_crystal
+  displayName: "\u041A\u0440\u0438\u0441\u0442\u0430\u043B\u043B \u043C\u0430\u043D\u044B"
+  prefab: {fileID: 8148010856458732119, guid: 7829d9ff132b0534e940aee24e140719, type: 3}
   icon: {fileID: 0}
-  rarity: 0
+  rarity: 2
+  price: 5

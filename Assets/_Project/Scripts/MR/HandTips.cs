@@ -29,35 +29,7 @@ namespace RuneWorkbench.MR
             }
         }
 
-        /// <summary>
-        /// Кончик указательного пальца, которым игрок размечает стол и жмёт
-        /// кнопки: правая рука, если видна, иначе левая.
-        /// </summary>
-        public bool TryGetPointerTip(out Vector3 tipPosition)
-        {
-            tipPosition = Vector3.zero;
-
-            Transform tip = null;
-            if (rightHand != null && rightHand.IsTracked)
-            {
-                tip = FindIndexTip(rightSkeleton);
-            }
-
-            if (tip == null && leftHand != null && leftHand.IsTracked)
-            {
-                tip = FindIndexTip(leftSkeleton);
-            }
-
-            if (tip == null)
-            {
-                return false;
-            }
-
-            tipPosition = tip.position;
-            return true;
-        }
-
-        /// <summary>Щипок указательным и большим — им игрок чертит руну.</summary>
+        /// <summary>Щипок указательным и большим — им игрок размечает стол и чертит руну.</summary>
         public bool TryGetPinch(out Vector3 tipPosition)
         {
             if (TryGetPinchFor(rightHand, rightSkeleton, out tipPosition))
@@ -104,6 +76,11 @@ namespace RuneWorkbench.MR
         /// <summary>
         /// Скелет наполняется не сразу после старта, поэтому кость ищется
         /// каждый раз, а не кэшируется в Awake.
+        ///
+        /// Номер кости зависит от версии скелета, а её выбирает не сцена, а
+        /// глобальная настройка SDK. Номера у версий частично совпадают: в
+        /// старом скелете 10 — средняя фаланга среднего пальца, в OpenXR —
+        /// кончик указательного, поэтому искать «по любому из двух» нельзя.
         /// </summary>
         private static Transform FindIndexTip(OVRSkeleton skeleton)
         {
@@ -112,11 +89,14 @@ namespace RuneWorkbench.MR
                 return null;
             }
 
+            OVRSkeleton.BoneId tipId = skeleton.GetSkeletonType().IsOpenXRHandSkeleton()
+                ? OVRSkeleton.BoneId.XRHand_IndexTip
+                : OVRSkeleton.BoneId.Hand_IndexTip;
+
             IList<OVRBone> bones = skeleton.Bones;
             for (int i = 0; i < bones.Count; i++)
             {
-                OVRSkeleton.BoneId id = (OVRSkeleton.BoneId)bones[i].Id;
-                if (id == OVRSkeleton.BoneId.Hand_IndexTip || id == OVRSkeleton.BoneId.XRHand_IndexTip)
+                if (bones[i].Id == tipId)
                 {
                     return bones[i].Transform;
                 }
