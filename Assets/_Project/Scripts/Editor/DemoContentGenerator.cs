@@ -67,14 +67,15 @@ namespace RuneWorkbench.Editor
 
             // Цены подобраны так, чтобы любой заказ окупался, но ошибка
             // стоила ощутимо: потраченное на проваленный крафт не вернуть.
+            // Модели пера и гриба увеличены (1.5x и 1.45x), чтобы их было удобнее брать и видно на столе.
             IngredientData mushroom = Ingredient(IngredientPaths[0], "glow_mushroom", "Светящийся гриб",
-                IngredientRarity.Common, 2, "GlowMushroom");
+                IngredientRarity.Common, 2, "GlowMushroom", 1.45f);
             IngredientData crystal = Ingredient(IngredientPaths[1], "mana_crystal", "Кристалл маны",
-                IngredientRarity.Rare, 5, "ManaCrystal");
+                IngredientRarity.Rare, 5, "ManaCrystal", 1.0f);
             IngredientData feather = Ingredient(IngredientPaths[2], "phoenix_feather", "Перо феникса",
-                IngredientRarity.Uncommon, 4, "PhoenixFeather");
+                IngredientRarity.Uncommon, 4, "PhoenixFeather", 1.5f);
             IngredientData eye = Ingredient(IngredientPaths[3], "newt_eye", "Глаз тритона",
-                IngredientRarity.Common, 2, "NewtEye");
+                IngredientRarity.Common, 2, "NewtEye", 1.0f);
 
             RuneData circle = Rune(RunePaths[0], "sowilo", "Соулу", Circle(60f));
             RuneData corner = Rune(RunePaths[1], "kenaz", "Кеназ", Corner(70f));
@@ -153,13 +154,14 @@ namespace RuneWorkbench.Editor
         /// нет, ингредиент остаётся кубиком.
         /// </summary>
         private static IngredientData Ingredient(string path, string id, string displayName, IngredientRarity rarity,
-            int price, string model)
+            int price, string model, float visualScale = 1f)
         {
             IngredientData ingredient = GetOrCreate<IngredientData>(path);
             ingredient.id = id;
             ingredient.displayName = displayName;
             ingredient.rarity = rarity;
             ingredient.price = price;
+            ingredient.visualScale = visualScale;
             ingredient.prefab = IngredientArt.GetOrCreatePrefab(model);
             EditorUtility.SetDirty(ingredient);
             return ingredient;

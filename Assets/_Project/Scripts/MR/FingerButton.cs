@@ -26,6 +26,16 @@ namespace RuneWorkbench.MR
         [Tooltip("Сколько держать палец внутри, секунды")]
         [SerializeField] private float holdTime = 0.35f;
 
+        [Tooltip("Требовать щипок (pinch) пальцами внутри зоны кнопки вместо простого касания. " +
+                 "Исключает случайные срабатывания служебных кнопок вроде 'Переставить стол'")]
+        [SerializeField] private bool requirePinch;
+
+        public bool RequirePinch
+        {
+            get => requirePinch;
+            set => requirePinch = value;
+        }
+
         private Vector3 _visualScale;
         private float _held;
         private bool _pressed;
@@ -55,13 +65,35 @@ namespace RuneWorkbench.MR
             }
 
             bool inside = false;
-            var tips = hands.IndexTips;
-            for (int i = 0; i < tips.Count; i++)
+            if (requirePinch)
             {
-                if (Contains(tips[i].position))
+                if (hands.TryGetPinch(out Vector3 pinchTip) && Contains(pinchTip))
                 {
                     inside = true;
-                    break;
+                }
+            }
+            else
+            {
+                var tips = hands.IndexTips;
+                for (int i = 0; i < tips.Count; i++)
+                {
+                    Transform tip = tips[i];
+                    if (tip == null)
+                    {
+                        continue;
+                    }
+
+                    Vector3 tipPos = tip.position;
+                    if (tipPos.sqrMagnitude < 0.0001f)
+                    {
+                        continue;
+                    }
+
+                    if (Contains(tipPos))
+                    {
+                        inside = true;
+                        break;
+                    }
                 }
             }
 

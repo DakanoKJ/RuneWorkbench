@@ -1,4 +1,5 @@
 using System;
+using RuneWorkbench.Core.Common;
 using UnityEngine;
 
 namespace RuneWorkbench.MR
@@ -73,6 +74,23 @@ namespace RuneWorkbench.MR
             distanceToPlane = Mathf.Abs(local.y);
             planePoint = new Vector2(local.x, local.z);
             return true;
+        }
+
+        /// <summary>
+        /// Находится ли точка над рабочей зоной — по ней решаем, оставить
+        /// отпущенный предмет на верстаке или вернуть его в лавку. Высота
+        /// учитывается с запасом: рука держит предмет над столешницей.
+        /// </summary>
+        public bool Contains(Vector3 worldPoint, out Vector2 planePoint)
+        {
+            const float maxHeightAboveTable = 0.15f;
+
+            if (!TryProject(worldPoint, out planePoint, out float distance))
+            {
+                return false;
+            }
+
+            return DropZone.Contains(planePoint, distance, Size, maxHeightAboveTable);
         }
 
         private void UpdateOutline()

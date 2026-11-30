@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Meta.XR.MRUtilityKit;
 using RuneWorkbench.Core;
 using RuneWorkbench.Core.Data;
@@ -19,6 +20,8 @@ namespace RuneWorkbench.Editor
         private const string ScenePath = "Assets/_Project/Scenes/MR_Sandbox.unity";
         private const string RigPrefabPath = "Packages/com.meta.xr.sdk.core/Prefabs/OVRCameraRig.prefab";
         private const string HandPrefabPath = "Packages/com.meta.xr.sdk.core/Prefabs/OVRHandPrefab.prefab";
+        private const string InteractionRigPath =
+            "Packages/com.meta.xr.sdk.interaction.ovr/Runtime/Prefabs/OVRComprehensiveInteractionRig.prefab";
         private const string TmpEssentialsPath = "Packages/com.unity.ugui/Package Resources/TMP Essential Resources.unitypackage";
         private const string TmpSettingsPath = "Assets/TextMesh Pro/Resources/TMP Settings.asset";
         private const string TmpUrpShaderPath = "Assets/TextMesh Pro/Shaders/TMP_SDF-URP Unlit.shadergraph";
@@ -63,6 +66,7 @@ namespace RuneWorkbench.Editor
             ConfigurePassthrough(rig);
             GameObject leftHand = AttachHand(rig, "TrackingSpace/LeftHandAnchor", handPrefab, HandLeft, "LeftHand");
             GameObject rightHand = AttachHand(rig, "TrackingSpace/RightHandAnchor", handPrefab, HandRight, "RightHand");
+            CreateInteractionRig(rig, leftHand, rightHand);
 
             DemoContentGenerator.CreateAssets();
             CreateMruk();
@@ -149,13 +153,126 @@ namespace RuneWorkbench.Editor
         }
 
         /// <summary>
+        /// Риг Meta Interaction SDK: готовые HandGrabInteractor на обеих руках.
+        /// Внутри префаба уже настроены источники данных и интерокторы, нужно
+        /// только сказать ему, какой OVRCameraRig использовать в этой сцене.
+        /// </summary>
+        private static void CreateInteractionRig(GameObject rig, GameObject leftHand, GameObject rightHand)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(InteractionRigPath);
+            if (prefab == null)
+            {
+                Debug.LogError("Не найден риг Interaction SDK — предметы на верстаке не будут хвататься: " +
+                               InteractionRigPath);
+                return;
+            }
+
+            // Риг интеракций крепится к OVRCameraRig
+            GameObject interactionRig = (GameObject)PrefabUtility.InstantiatePrefab(prefab, rig.transform);
+            interactionRig.name = "InteractionRig";
+            interactionRig.transform.localPosition = Vector3.zero;
+            interactionRig.transform.localRotation = Quaternion.identity;
+
+            // Распаковываем префаб полностью, чтобы удаление локомоции сохранилось в сцене и APK-билде!
+            PrefabUtility.UnpackPrefabInstance(interactionRig, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            Component cameraRigRef = FindComponent(interactionRig, "OVRCameraRigRef");
+            if (cameraRigRef != null)
+            {
+                SerializedObject reference = new SerializedObject(cameraRigRef);
+                SetReference(reference, "_ovrCameraRig", FindComponent(rig, "OVRCameraRig"));
+                if (leftHand != null)
+                {
+                    SetReference(reference, "_leftHand", FindComponent(leftHand, "OVRHand"));
+                }
+                if (rightHand != null)
+                {
+                    SetReference(reference, "_rightHand", FindComponent(rightHand, "OVRHand"));
+                }
+                reference.ApplyModifiedPropertiesWithoutUndo();
+            }
+            else
+            {
+                Debug.LogWarning("В риге Interaction SDK не найден OVRCameraRigRef — проверьте захват вручную");
+            }
+
+            // Полностью уничтожаем все объекты локомоции, телепорта и перемещения:
+            // В MR за физическим столом любое перемещение рига камерой
+            // (от микрожестов щипка или джойстика) сдвигает виртуальный верстак относительно комнаты!
+            List<GameObject> toDestroy = new List<GameObject>();
+            foreach (Transform child in interactionRig.GetComponentsInChildren<Transform>(true))
+            {
+                if (child == null) continue;
+                string n = child.name;
+                if (n == "Locomotor" || n.Contains("Locomotion") || n.Contains("Teleport") ||
+                    n.Contains("Turning") || n.Contains("Moving") || n.Contains("PlayerController") ||
+                    n.Contains("CharacterController"))
+                {
+                    toDestroy.Add(child.gameObject);
+                }
+            }
+
+            for (int i = 0; i < toDestroy.Count; i++)
+            {
+                if (toDestroy[i] != null)
+                {
+                    Object.DestroyImmediate(toDestroy[i]);
+                }
+            }
+
+            // Отключаем дублирующие визуальные компоненты на руках OVRCameraRig:
+            // OVRHandPrefab рисует примитивные серые руки через OVRMeshRenderer,
+            // а Interaction SDK рисует официальные полупрозрачные руки Meta Quest (OculusHand.mat).
+            DisableDuplicateVisuals(leftHand);
+            DisableDuplicateVisuals(rightHand);
+        }
+
+        private static void DisableDuplicateVisuals(GameObject hand)
+        {
+            if (hand == null)
+            {
+                return;
+            }
+
+            Component skeletonRenderer = FindComponent(hand, "OVRSkeletonRenderer");
+            if (skeletonRenderer != null && skeletonRenderer is MonoBehaviour mbSkel)
+            {
+                mbSkel.enabled = false;
+            }
+
+            Component mesh = FindComponent(hand, "OVRMesh");
+            if (mesh != null && mesh is MonoBehaviour mbMesh)
+            {
+                mbMesh.enabled = false;
+            }
+
+            Component meshRenderer = FindComponent(hand, "OVRMeshRenderer");
+            if (meshRenderer != null && meshRenderer is MonoBehaviour mbMeshRend)
+            {
+                mbMeshRend.enabled = false;
+            }
+
+            SkinnedMeshRenderer skinnedMeshRenderer = hand.GetComponent<SkinnedMeshRenderer>();
+            if (skinnedMeshRenderer != null)
+            {
+                skinnedMeshRenderer.enabled = false;
+            }
+        }
+
+        /// <summary>
         /// MRUK грузит комнату с устройства при старте. Стол из неё только
         /// предлагается игроку — через Link комната может и не прийти, тогда
         /// игрок размечает стол рукой.
+        ///
+        /// EnableWorldLock отключён: в настольном MR физический стол неподвижен,
+        /// и Meta Quest имеет стабильный 6DoF-трекинг пространства. Сдвиг
+        /// TrackingSpace алгоритмом WorldLock приводит к скачкам виртуального верстака.
         /// </summary>
         private static void CreateMruk()
         {
-            new GameObject("MRUK").AddComponent<MRUK>();
+            GameObject mrukObject = new GameObject("MRUK");
+            MRUK mruk = mrukObject.AddComponent<MRUK>();
+            mruk.EnableWorldLock = false;
         }
 
         /// <summary>
@@ -174,6 +291,8 @@ namespace RuneWorkbench.Editor
             HandTips tips = mrRoot.AddComponent<HandTips>();
             WorkbenchItems items = mrRoot.AddComponent<WorkbenchItems>();
             TableStrokeInput strokeInput = mrRoot.AddComponent<TableStrokeInput>();
+            WorkbenchVfx vfx = mrRoot.AddComponent<WorkbenchVfx>();
+            WorkbenchAudio audio = mrRoot.AddComponent<WorkbenchAudio>();
 
             WorkbenchArea area = CreateWorkbenchArea(mrRoot);
 
@@ -197,11 +316,21 @@ namespace RuneWorkbench.Editor
             SetReference(itemsObject, "fallbackMaterial", GetIngredientMaterial());
             itemsObject.ApplyModifiedPropertiesWithoutUndo();
 
+            WorkbenchSetup setup = CreateWorkbenchSetup(mrRoot, surfaces, tips, area, session, head, strokeInput);
+
             SerializedObject strokeObject = new SerializedObject(strokeInput);
             SetReference(strokeObject, "area", area);
             SetReference(strokeObject, "hands", tips);
+            SetReference(strokeObject, "bridge", bridge);
             SetReference(strokeObject, "trail", trail);
+            SetReference(strokeObject, "vfx", vfx);
+            SetReference(strokeObject, "audio", audio);
+            SetReference(strokeObject, "setup", setup);
             strokeObject.ApplyModifiedPropertiesWithoutUndo();
+
+            SerializedObject vfxObject = new SerializedObject(vfx);
+            SetReference(vfxObject, "particleMaterial", GetIngredientMaterial());
+            vfxObject.ApplyModifiedPropertiesWithoutUndo();
 
             // Сессия ждёт, пока игрок определит верстак: заказ с таймером
             // не должен тикать, пока размечается стол.
@@ -214,11 +343,25 @@ namespace RuneWorkbench.Editor
 
             SerializedObject bridgeObject = new SerializedObject(bridge);
             SetReference(bridgeObject, "strokeInput", strokeInput);
+            SetReference(bridgeObject, "area", area);
+            SetReference(bridgeObject, "vfx", vfx);
+            SetReference(bridgeObject, "audio", audio);
+            SetReference(bridgeObject, "textMaterial", GetStereoTextMaterial());
+            SetReference(bridgeObject, "artifactMaterial", GetIngredientMaterial());
             bridgeObject.ApplyModifiedPropertiesWithoutUndo();
 
-            CreateWorkbenchSetup(mrRoot, surfaces, tips, area, session, head);
             CreateShop(mrRoot, session, bridge, area, tips, ingredients);
-            CreateOrderBoard(mrRoot, session, bridge, area, tips);
+            DeliveryPortal portal = CreateDeliveryPortal(mrRoot, session, area, audio, vfx);
+            CreateOrderBoard(mrRoot, session, bridge, area, tips, portal);
+
+            EditorMrSimulator simulator = mrRoot.AddComponent<EditorMrSimulator>();
+            SerializedObject simObject = new SerializedObject(simulator);
+            SetReference(simObject, "hands", tips);
+            SetReference(simObject, "setup", setup);
+            SetReference(simObject, "head", head);
+            SetReference(simObject, "area", area);
+            SetReference(simObject, "strokeInput", strokeInput);
+            simObject.ApplyModifiedPropertiesWithoutUndo();
         }
 
         /// <summary>Рабочая зона с контуром; до разметки она пустая и невидимая.</summary>
@@ -238,8 +381,8 @@ namespace RuneWorkbench.Editor
         /// Сценарий настройки верстака: подсказка перед глазами, кнопки
         /// выбора стола из MRUK, отметки углов при ручной разметке.
         /// </summary>
-        private static void CreateWorkbenchSetup(GameObject parent, RoomSurfaces surfaces, HandTips tips,
-            WorkbenchArea area, GameSession session, Transform head)
+        private static WorkbenchSetup CreateWorkbenchSetup(GameObject parent, RoomSurfaces surfaces, HandTips tips,
+            WorkbenchArea area, GameSession session, Transform head, TableStrokeInput strokeInput)
         {
             GameObject setupObject = new GameObject("WorkbenchSetup");
             setupObject.transform.SetParent(parent.transform, false);
@@ -253,12 +396,12 @@ namespace RuneWorkbench.Editor
             FingerButton acceptButton = CreateFingerButton(setupObject, "AcceptTableButton", "Да", accept, tips);
             FingerButton manualButton = CreateFingerButton(setupObject, "MarkManuallyButton", "Разметить\nсамому", manual, tips);
             FingerButton remarkButton = CreateFingerButton(setupObject, "RemarkButton", "Переставить\nстол",
-                new Color(1f, 0.6f, 0.3f), tips);
+                new Color(1f, 0.6f, 0.3f), tips, 2.0f, requirePinch: true);
 
             Color marker = new Color(1f, 0.8f, 0.35f);
-            Transform firstCorner = CreateSphere(setupObject, "FirstCornerMarker", 0.015f, marker).transform;
-            Transform secondCorner = CreateSphere(setupObject, "SecondCornerMarker", 0.015f, marker).transform;
-            Transform holdIndicator = CreateSphere(setupObject, "HoldIndicator", 0.01f, Color.white).transform;
+            Transform firstCorner = CreateSphere(setupObject, "FirstCornerMarker", 0.035f, marker).transform;
+            Transform secondCorner = CreateSphere(setupObject, "SecondCornerMarker", 0.035f, marker).transform;
+            Transform holdIndicator = CreateSphere(setupObject, "HoldIndicator", 0.02f, Color.white).transform;
 
             SerializedObject setupSerialized = new SerializedObject(setup);
             SetReference(setupSerialized, "room", surfaces);
@@ -266,6 +409,7 @@ namespace RuneWorkbench.Editor
             SetReference(setupSerialized, "area", area);
             SetReference(setupSerialized, "session", session);
             SetReference(setupSerialized, "head", head);
+            SetReference(setupSerialized, "strokeInput", strokeInput);
             SetReference(setupSerialized, "prompt", prompt);
             SetReference(setupSerialized, "acceptTableButton", acceptButton);
             SetReference(setupSerialized, "markManuallyButton", manualButton);
@@ -274,6 +418,8 @@ namespace RuneWorkbench.Editor
             SetReference(setupSerialized, "secondCornerMarker", secondCorner);
             SetReference(setupSerialized, "holdIndicator", holdIndicator);
             setupSerialized.ApplyModifiedPropertiesWithoutUndo();
+
+            return setup;
         }
 
         /// <summary>
@@ -283,7 +429,7 @@ namespace RuneWorkbench.Editor
         /// текста (z больше), а линии чуть ближе.
         /// </summary>
         private static void CreateOrderBoard(GameObject parent, GameSession session, MrGameBridge bridge,
-            WorkbenchArea area, HandTips tips)
+            WorkbenchArea area, HandTips tips, DeliveryPortal portal = null)
         {
             GameObject boardRoot = new GameObject("OrderBoard");
             boardRoot.transform.SetParent(parent.transform, false);
@@ -335,9 +481,92 @@ namespace RuneWorkbench.Editor
             SetReference(boardObject, "timerBar", timerBar);
             SetReference(boardObject, "runePreview", runePreview);
             SetReference(boardObject, "restartButton", restartButton);
+            if (portal != null)
+            {
+                SetReference(boardObject, "portal", portal);
+            }
             boardObject.ApplyModifiedPropertiesWithoutUndo();
 
             board.SetActive(false);
+        }
+
+        /// <summary>
+        /// Пространственный портал сдачи заказов: располагается слева от верстака.
+        /// Содержит основание, вращающееся световое кольцо и подпись.
+        /// </summary>
+        private static DeliveryPortal CreateDeliveryPortal(GameObject parent, GameSession session,
+            WorkbenchArea area, WorkbenchAudio audio, WorkbenchVfx vfx)
+        {
+            GameObject portalRoot = new GameObject("DeliveryPortal");
+            portalRoot.transform.SetParent(parent.transform, false);
+            DeliveryPortal portal = portalRoot.AddComponent<DeliveryPortal>();
+
+            GameObject visual = new GameObject("Visual");
+            visual.transform.SetParent(portalRoot.transform, false);
+
+            GameObject pedestal = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            pedestal.name = "Pedestal";
+            pedestal.transform.SetParent(visual.transform, false);
+            pedestal.transform.localPosition = new Vector3(0f, 0.005f, 0f);
+            pedestal.transform.localScale = new Vector3(0.18f, 0.01f, 0.18f);
+            Object.DestroyImmediate(pedestal.GetComponent<Collider>());
+            pedestal.GetComponent<Renderer>().sharedMaterial = CreateUnlitMaterial(new Color(0.08f, 0.08f, 0.12f));
+
+            GameObject swirlObject = new GameObject("SwirlRing");
+            swirlObject.transform.SetParent(visual.transform, false);
+            swirlObject.transform.localPosition = new Vector3(0f, 0.12f, 0f);
+
+            LineRenderer swirlLine = swirlObject.AddComponent<LineRenderer>();
+            swirlLine.useWorldSpace = false;
+            swirlLine.loop = true;
+            swirlLine.startWidth = 0.008f;
+            swirlLine.endWidth = 0.008f;
+            swirlLine.numCapVertices = 4;
+            const int segments = 24;
+            swirlLine.positionCount = segments;
+            float ringRadius = 0.09f;
+            for (int i = 0; i < segments; i++)
+            {
+                float angle = (i / (float)segments) * Mathf.PI * 2f;
+                swirlLine.SetPosition(i, new Vector3(Mathf.Cos(angle) * ringRadius, Mathf.Sin(angle) * ringRadius, 0f));
+            }
+
+            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (unlitShader != null)
+            {
+                Material swirlMat = new Material(unlitShader);
+                swirlMat.color = new Color(0.3f, 0.85f, 1f, 0.9f);
+                swirlLine.sharedMaterial = swirlMat;
+            }
+
+            GameObject coreQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            coreQuad.name = "PortalCore";
+            coreQuad.transform.SetParent(swirlObject.transform, false);
+            coreQuad.transform.localScale = new Vector3(0.14f, 0.14f, 1f);
+            Object.DestroyImmediate(coreQuad.GetComponent<Collider>());
+            if (unlitShader != null)
+            {
+                Material coreMat = new Material(unlitShader);
+                coreMat.color = new Color(0.2f, 0.6f, 0.9f, 0.45f);
+                coreQuad.GetComponent<Renderer>().sharedMaterial = coreMat;
+            }
+
+            TextMeshPro label = CreateText(visual, "PortalLabel", 0.16f, new Vector2(0.25f, 0.04f), new Vector3(0f, 0.25f, 0f));
+            label.text = "Портал сдачи";
+            label.color = new Color(0.6f, 0.9f, 1f);
+
+            SerializedObject portalObject = new SerializedObject(portal);
+            SetReference(portalObject, "session", session);
+            SetReference(portalObject, "area", area);
+            SetReference(portalObject, "audio", audio);
+            SetReference(portalObject, "vfx", vfx);
+            SetReference(portalObject, "portalVisual", visual.transform);
+            SetReference(portalObject, "swirlRing", swirlObject.transform);
+            SetReference(portalObject, "portalLabel", label);
+            portalObject.ApplyModifiedPropertiesWithoutUndo();
+
+            visual.SetActive(false);
+            return portal;
         }
 
         /// <summary>
@@ -494,7 +723,8 @@ namespace RuneWorkbench.Editor
         }
 
         /// <summary>Кнопка — шарик с подписью над ним.</summary>
-        private static FingerButton CreateFingerButton(GameObject parent, string name, string label, Color color, HandTips tips)
+        private static FingerButton CreateFingerButton(GameObject parent, string name, string label, Color color,
+            HandTips tips, float holdTime = 0.35f, bool requirePinch = false)
         {
             GameObject buttonObject = new GameObject(name);
             buttonObject.transform.SetParent(parent.transform, false);
@@ -507,6 +737,8 @@ namespace RuneWorkbench.Editor
             SerializedObject buttonSerialized = new SerializedObject(button);
             SetReference(buttonSerialized, "hands", tips);
             SetReference(buttonSerialized, "visual", sphere.transform);
+            buttonSerialized.FindProperty("holdTime").floatValue = holdTime;
+            buttonSerialized.FindProperty("requirePinch").boolValue = requirePinch;
             buttonSerialized.ApplyModifiedPropertiesWithoutUndo();
 
             buttonObject.SetActive(false);
@@ -644,7 +876,7 @@ namespace RuneWorkbench.Editor
                 return;
             }
 
-            UnityEditor.AssetPackage.Package.Import(TmpEssentialsPath, false);
+            AssetDatabase.ImportPackage(TmpEssentialsPath, false);
             Debug.Log("Импортированы ресурсы TextMeshPro — без них подсказки в шлеме не видны");
         }
 

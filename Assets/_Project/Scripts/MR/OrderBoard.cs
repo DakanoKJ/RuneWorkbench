@@ -22,6 +22,7 @@ namespace RuneWorkbench.MR
         [SerializeField] private GameSession session;
         [SerializeField] private MrGameBridge bridge;
         [SerializeField] private WorkbenchArea area;
+        [SerializeField] private DeliveryPortal portal;
 
         [Header("Содержимое таблички")]
         [Tooltip("Всё, что двигается вместе с табличкой")]
@@ -89,6 +90,11 @@ namespace RuneWorkbench.MR
                 area.Cleared += HandleAreaCleared;
             }
 
+            if (portal != null)
+            {
+                portal.ArtifactDelivered += HandleArtifactDelivered;
+            }
+
             if (restartButton != null)
             {
                 restartButton.Pressed += HandleRestartPressed;
@@ -120,6 +126,11 @@ namespace RuneWorkbench.MR
                 bridge.WorkbenchChanged -= Refresh;
                 bridge.CraftResolved -= HandleCraftResolved;
                 bridge.PurchaseRejected -= HandlePurchaseRejected;
+            }
+
+            if (portal != null)
+            {
+                portal.ArtifactDelivered -= HandleArtifactDelivered;
             }
 
             if (area != null)
@@ -202,7 +213,14 @@ namespace RuneWorkbench.MR
 
         private void HandleOrderCompleted(RecipeData recipe)
         {
-            ShowFeedback("Готово! +" + recipe.currencyReward, Good);
+            ShowFeedback("Скрафчено! Отправьте в портал слева", Good);
+            Refresh();
+        }
+
+        private void HandleArtifactDelivered(RecipeData recipe, int bonus)
+        {
+            string recipeName = recipe != null ? recipe.displayName : "Артефакт";
+            ShowFeedback(recipeName + " сдан в портал! +" + bonus, Good);
             Refresh();
         }
 

@@ -55,6 +55,17 @@ namespace RuneWorkbench.Editor
 
             EnableFastHandTracking();
 
+            Debug.Log("QuestBuilder: автоматическая генерация актуальной MR-сцены перед сборкой...");
+            MrSceneGenerator.Generate();
+
+            // Предварительно патчим существующие Gradle-файлы, если они есть в Library
+            string beeGradlePath = Path.Combine(Application.dataPath, "..", "Library", "Bee", "Android", "Prj", "IL2CPP", "Gradle");
+            if (Directory.Exists(beeGradlePath))
+            {
+                AndroidDuplicateLibsPostprocessor.PatchGradleFile(Path.Combine(beeGradlePath, "launcher", "build.gradle"));
+                AndroidDuplicateLibsPostprocessor.PatchGradleFile(Path.Combine(beeGradlePath, "unityLibrary", "build.gradle"));
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(OutputPath));
 
             BuildPlayerOptions buildOptions = new BuildPlayerOptions

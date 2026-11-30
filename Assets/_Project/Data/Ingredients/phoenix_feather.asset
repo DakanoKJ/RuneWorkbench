@@ -10,11 +10,12 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 993f5420d6a2da7418752afe6caf3005, type: 3}
-  m_Name: feather
+  m_Name: phoenix_feather
   m_EditorClassIdentifier: RuneWorkbench.Core::RuneWorkbench.Core.Data.IngredientData
   id: phoenix_feather
   displayName: "\u041F\u0435\u0440\u043E \u0444\u0435\u043D\u0438\u043A\u0441\u0430"
   prefab: {fileID: 3768796298703563648, guid: e3e89601ff11c59499e2e90df90be007, type: 3}
   icon: {fileID: 0}
   rarity: 1
+  visualScale: 1.5
   price: 4

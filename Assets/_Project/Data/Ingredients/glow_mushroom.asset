@@ -10,11 +10,12 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 993f5420d6a2da7418752afe6caf3005, type: 3}
-  m_Name: herb
+  m_Name: glow_mushroom
   m_EditorClassIdentifier: RuneWorkbench.Core::RuneWorkbench.Core.Data.IngredientData
   id: glow_mushroom
   displayName: "\u0421\u0432\u0435\u0442\u044F\u0449\u0438\u0439\u0441\u044F \u0433\u0440\u0438\u0431"
   prefab: {fileID: 241881016276484111, guid: d92c656dea25cc241ab8e8f29842fbaf, type: 3}
   icon: {fileID: 0}
   rarity: 0
+  visualScale: 1.45
   price: 2

@@ -18,15 +18,66 @@ namespace RuneWorkbench.MR
     public sealed class MrGameBridge : MonoBehaviour
     {
         [SerializeField] private TableStrokeInput strokeInput;
+        [SerializeField] private WorkbenchArea area;
+        [SerializeField] private WorkbenchVfx vfx;
+        [SerializeField] private new WorkbenchAudio audio;
+        [SerializeField] private Material textMaterial;
+        [SerializeField] private Material artifactMaterial;
 
         private readonly List<IngredientData> _workbench = new List<IngredientData>();
 
         private GameSession _session;
+        private RecipeData _lastCompletedRecipe;
 
         /// <summary>Что сейчас лежит на верстаке — для UI.</summary>
         public IReadOnlyList<IngredientData> Workbench
         {
             get { return _workbench; }
+        }
+
+        private int _grabCount;
+
+        /// <summary>Игрок держит предмет рукой — черчение рун на это время выключено.</summary>
+        public bool IsGrabActive
+        {
+            get { return _grabCount > 0; }
+        }
+
+        /// <summary>Вызывается компонентом захвата предмета (возможны две руки).</summary>
+        public void SetGrabActive(bool active)
+        {
+            if (active)
+            {
+                _grabCount++;
+            }
+            else
+            {
+                _grabCount = Mathf.Max(0, _grabCount - 1);
+            }
+        }
+
+        /// <summary>
+        /// Отпущенный мимо верстака предмет уходит обратно в лавку:
+        /// убираем один экземпляр из набора и полностью возвращаем его цену.
+        /// </summary>
+        public bool RemoveFromWorkbench(IngredientData ingredient)
+        {
+            if (ingredient == null || !_session.IsConfigured)
+            {
+                return false;
+            }
+
+            int index = _workbench.LastIndexOf(ingredient);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _workbench.RemoveAt(index);
+            _session.Score.Refund(ingredient.price);
+            WorkbenchChanged?.Invoke();
+            audio?.PlayCoin();
+            return true;
         }
 
         public event Action WorkbenchChanged;
@@ -38,6 +89,14 @@ namespace RuneWorkbench.MR
         private void Awake()
         {
             _session = GetComponent<GameSession>();
+        }
+
+        private void Start()
+        {
+            if (_session != null && _session.Orders != null)
+            {
+                _session.Orders.OrderCompleted += HandleOrderCompleted;
+            }
         }
 
         private void OnEnable()
@@ -58,6 +117,19 @@ namespace RuneWorkbench.MR
             }
 
             _session.Restarted -= HandleRestarted;
+        }
+
+        private void OnDestroy()
+        {
+            if (_session != null && _session.Orders != null)
+            {
+                _session.Orders.OrderCompleted -= HandleOrderCompleted;
+            }
+        }
+
+        private void HandleOrderCompleted(RecipeData recipe)
+        {
+            _lastCompletedRecipe = recipe;
         }
 
         public bool CanAfford(IngredientData ingredient)
@@ -82,6 +154,8 @@ namespace RuneWorkbench.MR
 
             _workbench.Add(ingredient);
             WorkbenchChanged?.Invoke();
+            audio?.PlayPurchase();
+            audio?.PlayCoin();
             return true;
         }
 
@@ -106,6 +180,7 @@ namespace RuneWorkbench.MR
             if (_session.IsConfigured)
             {
                 _session.Score.Refund(refund);
+                audio?.PlayCoin();
             }
 
             WorkbenchChanged?.Invoke();
@@ -125,7 +200,31 @@ namespace RuneWorkbench.MR
 
         private void HandleRestarted()
         {
+            _grabCount = 0;
             ConsumeWorkbench();
+            DestroyArtifacts();
+        }
+
+        private void DestroyArtifacts()
+        {
+            CraftedArtifact[] existing = FindObjectsByType<CraftedArtifact>(FindObjectsSortMode.None);
+            for (int i = 0; i < existing.Length; i++)
+            {
+                if (existing[i] != null)
+                {
+                    Destroy(existing[i].gameObject);
+                }
+            }
+        }
+
+        private void SpawnCraftedArtifact(RecipeData recipe, Vector3 center)
+        {
+            GameObject artifactObj = new GameObject(recipe != null ? "Artifact_" + recipe.id : "CraftedArtifact");
+            artifactObj.transform.position = center + Vector3.up * 0.12f;
+            artifactObj.transform.rotation = Quaternion.identity;
+
+            CraftedArtifact artifact = artifactObj.AddComponent<CraftedArtifact>();
+            artifact.Initialize(recipe, this, textMaterial, artifactMaterial);
         }
 
         private void HandleStrokeFinished(IReadOnlyList<Vector2> stroke)
@@ -135,8 +234,27 @@ namespace RuneWorkbench.MR
                 return;
             }
 
+            RecipeData recipeToCraft = _session.Orders != null && _session.Orders.Current != null
+                ? _session.Orders.Current.Recipe
+                : _lastCompletedRecipe;
+
             CraftOutcome outcome = _session.SubmitStroke(stroke, _workbench);
             CraftResolved?.Invoke(outcome);
+
+            Vector3 center = area != null ? area.transform.position : transform.position;
+            switch (outcome)
+            {
+                case CraftOutcome.Success:
+                    audio?.PlaySuccess(center);
+                    vfx?.PlaySuccessCeremony(center);
+                    SpawnCraftedArtifact(recipeToCraft ?? _lastCompletedRecipe, center);
+                    break;
+                case CraftOutcome.WrongRune:
+                case CraftOutcome.WrongIngredients:
+                    audio?.PlayFailure(center);
+                    vfx?.PlayFailureCeremony(center);
+                    break;
+            }
 
             // Предметы тратятся только на настоящую попытку крафта. Неразборчивая
             // руна или руна в паузе между заказами ничего не стоят: собранное

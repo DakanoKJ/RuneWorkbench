@@ -141,7 +141,8 @@ namespace RuneWorkbench.MR
 
             GameObject visual = CreateVisual(data);
             visual.transform.SetParent(root.transform, false);
-            float height = data.prefab != null ? FitToCell(visual.transform) : FallbackSize;
+            float targetSize = itemSize * Mathf.Max(0.1f, data.visualScale);
+            float height = data.prefab != null ? FitToCell(visual.transform, targetSize) : FallbackSize;
 
             if (data.prefab == null)
             {
@@ -149,16 +150,21 @@ namespace RuneWorkbench.MR
             }
 
             CreateLabel(root.transform, data, height + labelGap);
+
+            // Предмет можно взять рукой через Meta Interaction SDK. Компонент
+            // сам добавит Rigidbody, коллайдер и HandGrabInteractable.
+            IngredientGrab grab = root.AddComponent<IngredientGrab>();
+            grab.Initialize(data, bridge, area);
             return root;
         }
 
         /// <summary>
-        /// Вписывает модель в ячейку: самый большой габарит — itemSize, по
+        /// Вписывает модель в ячейку: самый большой габарит — targetSize, по
         /// центру ячейки, дном на столешнице. Возвращает высоту модели.
         /// Габариты считаются по сеткам в осях ячейки, а не по мировому
         /// AABB, который раздувается от поворота стола.
         /// </summary>
-        private float FitToCell(Transform visual)
+        private float FitToCell(Transform visual, float targetSize)
         {
             Transform cell = visual.parent;
             visual.localPosition = Vector3.zero;
@@ -204,12 +210,12 @@ namespace RuneWorkbench.MR
             float largest = Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z));
             if (!hasBounds || largest <= Mathf.Epsilon)
             {
-                return itemSize;
+                return targetSize;
             }
 
             // Модель стоит в начале координат ячейки без поворота, поэтому
             // масштаб и сдвиг можно применить к уже посчитанным габаритам.
-            float scale = itemSize / largest;
+            float scale = targetSize / largest;
             visual.localScale *= scale;
             visual.localPosition = new Vector3(-bounds.center.x, -bounds.min.y, -bounds.center.z) * scale;
             return bounds.size.y * scale;

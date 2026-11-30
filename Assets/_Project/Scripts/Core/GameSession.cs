@@ -43,6 +43,11 @@ namespace RuneWorkbench.Core
 
         private void Awake()
         {
+            if (IsConfigured)
+            {
+                return;
+            }
+
             if (balance == null || recipes.Count == 0)
             {
                 Debug.LogErrorFormat(this,
@@ -56,12 +61,26 @@ namespace RuneWorkbench.Core
                 ? new SystemRandomSource(randomSeed)
                 : (IRandomSource)new SystemRandomSource();
 
+            Configure(balance, recipes, runes, random);
+        }
+
+        /// <summary>
+        /// Конфигурирует менеджеры сессии. Доступен как из Awake, так и для
+        /// прямого вызова из EditMode-тестов без привязки к инспектору.
+        /// </summary>
+        public void Configure(GameBalanceData balanceData, IReadOnlyList<RecipeData> recipeList, IReadOnlyList<RuneData> runeList, IRandomSource random = null)
+        {
+            balance = balanceData;
+            recipes = recipeList != null ? new List<RecipeData>(recipeList) : new List<RecipeData>();
+            runes = runeList != null ? new List<RuneData>(runeList) : new List<RuneData>();
+
             Score = new ScoreManager(balance);
-            Orders = new OrderManager(recipes, balance, random);
+            Orders = new OrderManager(recipes, balance, random ?? (useFixedSeed ? new SystemRandomSource(randomSeed) : (IRandomSource)new SystemRandomSource()));
             Crafting = new CraftingValidator(Orders, Score);
             Recognizer = new RuneRecognizer(runes);
 
             Score.GameOver += HandleGameOver;
+            Orders.OrderFailed += HandleOrderFailed;
         }
 
         private void Start()
@@ -91,6 +110,19 @@ namespace RuneWorkbench.Core
             if (Score != null)
             {
                 Score.GameOver -= HandleGameOver;
+            }
+
+            if (Orders != null)
+            {
+                Orders.OrderFailed -= HandleOrderFailed;
+            }
+        }
+
+        private void HandleOrderFailed(RecipeData recipe, OrderFailReason reason)
+        {
+            if (reason == OrderFailReason.Timeout)
+            {
+                Score?.ApplyFailure();
             }
         }
 

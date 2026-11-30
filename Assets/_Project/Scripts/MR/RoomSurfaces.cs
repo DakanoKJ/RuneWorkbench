@@ -70,11 +70,22 @@ namespace RuneWorkbench.MR
                 depthAxis = -depthAxis;
             }
 
-            size = viewerAlongX
-                ? new Vector2(rect.height, rect.width)
-                : new Vector2(rect.width, rect.height);
+            float tableWidth = viewerAlongX ? rect.height : rect.width;
+            float tableDepth = viewerAlongX ? rect.width : rect.height;
 
-            pose = new Pose(center, Quaternion.LookRotation(depthAxis, surface.forward));
+            // Ограничиваем глубину зоны верстака комфортной досягаемостью рук игрока (макс. 0.55 м).
+            // Если физический стол глубокий, зона верстака прижимается к ближнему краю стола,
+            // чтобы предметы и доска заказов не оказывались вне досягаемости.
+            float playDepth = Mathf.Clamp(tableDepth, 0.35f, 0.55f);
+            float playWidth = Mathf.Clamp(tableWidth, 0.40f, 2.50f);
+
+            // Ближний край стола: от центра в сторону игрока (-depthAxis) на половину реальной глубины стола
+            Vector3 nearEdgeCenter = center - depthAxis * (tableDepth * 0.5f);
+            // Центр рабочей зоны: от ближнего края вглубь стола на половину рабочей глубины
+            Vector3 playCenter = nearEdgeCenter + depthAxis * (playDepth * 0.5f);
+
+            size = new Vector2(playWidth, playDepth);
+            pose = new Pose(playCenter, Quaternion.LookRotation(depthAxis, surface.forward));
             return true;
         }
 

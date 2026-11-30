@@ -17,6 +17,10 @@ namespace RuneWorkbench.Core.Data
         public Sprite icon;
         public IngredientRarity rarity = IngredientRarity.Common;
 
+        [Tooltip("Масштаб модели на верстаке относительно стандартного размера ячейки")]
+        [Min(0.1f)]
+        public float visualScale = 1f;
+
         [Tooltip("Цена в лавке, монеты")]
         [Min(0)]
         public int price = 5;

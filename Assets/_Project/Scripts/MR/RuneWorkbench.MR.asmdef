@@ -4,6 +4,8 @@
     "references": [
         "RuneWorkbench.Core",
         "Oculus.VR",
+        "Oculus.Interaction",
+        "Oculus.Interaction.OVR",
         "meta.xr.mrutilitykit",
         "Unity.TextMeshPro"
     ],
