@@ -117,3 +117,8 @@ InitTestScene*.unity*
 /RuntimeActionBindings.json
 /Assets/StreamingAssets/RuntimeActionBindings.json
 /Assets/StreamingAssets/RuntimeActionBindings.json.meta
+
+# Локальные папки агентов и учебные материалы
+.agents/
+.gemini/
+Coursework/
