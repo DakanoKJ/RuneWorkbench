@@ -23,14 +23,14 @@ namespace RuneWorkbench.MR
 
         [Header("Раскладка")]
         [Tooltip("Шаг между предметами, метры")]
-        [SerializeField] private float spacing = 0.08f;
+        [SerializeField] private float spacing = 0.125f;
 
         [Tooltip("Самый большой габарит модели на верстаке, метры. Модели " +
                  "приходят в каком угодно масштабе — все подгоняются под одну ячейку")]
-        [SerializeField] private float itemSize = 0.06f;
+        [SerializeField] private float itemSize = 0.105f;
 
         [Tooltip("Отступ от дальнего и боковых краёв зоны, метры")]
-        [SerializeField] private float edgeMargin = 0.05f;
+        [SerializeField] private float edgeMargin = 0.065f;
 
         [Tooltip("Зазор над столешницей, чтобы предмет не мерцал, касаясь её")]
         [SerializeField] private float surfaceOffset = 0.002f;
@@ -46,7 +46,8 @@ namespace RuneWorkbench.MR
         [Tooltip("Материал для ингредиентов без префаба — на отладке их обычно нет")]
         [SerializeField] private Material fallbackMaterial;
 
-        private readonly List<GameObject> _shown = new List<GameObject>();
+        private readonly List<(IngredientData data, GameObject obj)> _shown = new List<(IngredientData, GameObject)>();
+        private readonly Dictionary<IngredientData, Stack<GameObject>> _pool = new Dictionary<IngredientData, Stack<GameObject>>();
         private readonly Dictionary<IngredientRarity, Material> _materials = new Dictionary<IngredientRarity, Material>();
 
         private void OnEnable()
@@ -114,7 +115,8 @@ namespace RuneWorkbench.MR
                     surfaceOffset,
                     area.Size.y * 0.5f - edgeMargin - row * spacing);
 
-                _shown.Add(CreateItem(items[i], area.transform.TransformPoint(local)));
+                GameObject itemObj = AcquireFromPool(items[i], area.transform.TransformPoint(local));
+                _shown.Add((items[i], itemObj));
             }
         }
 
@@ -122,13 +124,52 @@ namespace RuneWorkbench.MR
         {
             for (int i = 0; i < _shown.Count; i++)
             {
-                if (_shown[i] != null)
+                var entry = _shown[i];
+                if (entry.obj == null)
                 {
-                    Destroy(_shown[i]);
+                    continue;
+                }
+
+                entry.obj.SetActive(false);
+                if (entry.data != null)
+                {
+                    if (!_pool.TryGetValue(entry.data, out Stack<GameObject> stack))
+                    {
+                        stack = new Stack<GameObject>();
+                        _pool[entry.data] = stack;
+                    }
+                    stack.Push(entry.obj);
+                }
+                else
+                {
+                    Destroy(entry.obj);
                 }
             }
 
             _shown.Clear();
+        }
+
+        private GameObject AcquireFromPool(IngredientData data, Vector3 position)
+        {
+            if (data != null && _pool.TryGetValue(data, out Stack<GameObject> stack))
+            {
+                while (stack.Count > 0)
+                {
+                    GameObject pooled = stack.Pop();
+                    if (pooled != null)
+                    {
+                        pooled.transform.SetPositionAndRotation(position, area.transform.rotation);
+                        pooled.transform.localScale = Vector3.one;
+                        pooled.SetActive(true);
+
+                        IngredientGrab grab = pooled.GetComponent<IngredientGrab>();
+                        grab?.ResetFromPool(data, bridge, area);
+                        return pooled;
+                    }
+                }
+            }
+
+            return CreateItem(data, position);
         }
 
         private GameObject CreateItem(IngredientData data, Vector3 position)

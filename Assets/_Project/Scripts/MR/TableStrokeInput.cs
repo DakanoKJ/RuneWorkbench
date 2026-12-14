@@ -35,6 +35,7 @@ namespace RuneWorkbench.MR
         [SerializeField] private int minPointsToSubmit = 8;
 
         [SerializeField] private LineRenderer trail;
+        [SerializeField] private LineRenderer glowTrail;
 
         private readonly List<Vector2> _stroke = new List<Vector2>();
         private readonly List<Vector3> _worldPoints = new List<Vector3>();
@@ -152,7 +153,7 @@ namespace RuneWorkbench.MR
 
             if (vfx != null)
             {
-                vfx.FadeOutStroke(trail, null);
+                vfx.FadeOutStroke(trail, null, glowTrail);
             }
             else
             {
@@ -163,15 +164,22 @@ namespace RuneWorkbench.MR
         /// <summary>След за пальцем — без него непонятно, что именно ты начертил.</summary>
         private void UpdateTrail()
         {
-            if (trail == null)
+            if (trail != null)
             {
-                return;
+                trail.positionCount = _worldPoints.Count;
+                for (int i = 0; i < _worldPoints.Count; i++)
+                {
+                    trail.SetPosition(i, _worldPoints[i]);
+                }
             }
 
-            trail.positionCount = _worldPoints.Count;
-            for (int i = 0; i < _worldPoints.Count; i++)
+            if (glowTrail != null)
             {
-                trail.SetPosition(i, _worldPoints[i]);
+                glowTrail.positionCount = _worldPoints.Count;
+                for (int i = 0; i < _worldPoints.Count; i++)
+                {
+                    glowTrail.SetPosition(i, _worldPoints[i]);
+                }
             }
         }
 
@@ -180,6 +188,11 @@ namespace RuneWorkbench.MR
             if (trail != null)
             {
                 trail.positionCount = 0;
+            }
+
+            if (glowTrail != null)
+            {
+                glowTrail.positionCount = 0;
             }
         }
     }

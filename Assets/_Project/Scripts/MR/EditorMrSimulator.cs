@@ -1,8 +1,12 @@
 using System.Collections;
 using System.Collections.Generic;
+using RuneWorkbench.Core;
 using RuneWorkbench.Core.Data;
 using RuneWorkbench.Core.Orders;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace RuneWorkbench.MR
 {
@@ -21,6 +25,8 @@ namespace RuneWorkbench.MR
         [SerializeField] private Transform head;
         [SerializeField] private WorkbenchArea area;
         [SerializeField] private TableStrokeInput strokeInput;
+        [SerializeField] private GameSession session;
+        [SerializeField] private MrGameBridge bridge;
 
         [Header("Настройки управления")]
         [SerializeField] private float moveSpeed = 1.2f;
@@ -133,6 +139,30 @@ namespace RuneWorkbench.MR
                 return;
             }
 
+            Vector3 move = Vector3.zero;
+#if ENABLE_INPUT_SYSTEM
+            Mouse mouse = Mouse.current;
+            Keyboard kb = Keyboard.current;
+
+            if (mouse != null && mouse.rightButton.isPressed)
+            {
+                Vector2 delta = mouse.delta.ReadValue();
+                _yaw += delta.x * mouseSensitivity * 0.1f;
+                _pitch -= delta.y * mouseSensitivity * 0.1f;
+                _pitch = Mathf.Clamp(_pitch, -85f, 85f);
+                head.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
+            }
+
+            if (kb != null)
+            {
+                if (kb.wKey.isPressed) move += head.forward;
+                if (kb.sKey.isPressed) move -= head.forward;
+                if (kb.aKey.isPressed) move -= head.right;
+                if (kb.dKey.isPressed) move += head.right;
+                if (kb.qKey.isPressed) move += Vector3.down;
+                if (kb.eKey.isPressed) move += Vector3.up;
+            }
+#else
             // Обзор камерой при зажатой правой кнопке мыши
             if (Input.GetMouseButton(1))
             {
@@ -143,13 +173,13 @@ namespace RuneWorkbench.MR
             }
 
             // Перемещение WASD
-            Vector3 move = Vector3.zero;
             if (Input.GetKey(KeyCode.W)) move += head.forward;
             if (Input.GetKey(KeyCode.S)) move -= head.forward;
             if (Input.GetKey(KeyCode.A)) move -= head.right;
             if (Input.GetKey(KeyCode.D)) move += head.right;
             if (Input.GetKey(KeyCode.Q)) move += Vector3.down;
             if (Input.GetKey(KeyCode.E)) move += Vector3.up;
+#endif
 
             if (move.sqrMagnitude > 0.001f)
             {
@@ -175,7 +205,19 @@ namespace RuneWorkbench.MR
                 return;
             }
 
-            Ray ray = cam.ScreenPointToRay(Input.mousePosition);
+#if ENABLE_INPUT_SYSTEM
+            Mouse mouse = Mouse.current;
+            Keyboard kb = Keyboard.current;
+            Vector3 mousePosition = mouse != null ? (Vector3)mouse.position.ReadValue() : Vector3.zero;
+            bool isPinching = (mouse != null && mouse.leftButton.isPressed) || (kb != null && kb.spaceKey.isPressed);
+            bool isRightHand = kb == null || !kb.leftShiftKey.isPressed;
+#else
+            Vector3 mousePosition = Input.mousePosition;
+            bool isPinching = Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space);
+            bool isRightHand = !Input.GetKey(KeyCode.LeftShift);
+#endif
+
+            Ray ray = cam.ScreenPointToRay(mousePosition);
             Vector3 tipPos;
 
             // Если верстак уже размечен, палец симулятора строго скользит по плоскости верстака.
@@ -218,9 +260,6 @@ namespace RuneWorkbench.MR
 
             _simulatedTip.position = tipPos;
 
-            bool isPinching = Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space);
-            bool isRightHand = !Input.GetKey(KeyCode.LeftShift);
-
             // Визуализация щипка цветом кончика пальца (жёлто-оранжевый при щипке, голубой при наведении)
             Renderer rend = _simulatedTip.GetComponent<Renderer>();
             if (rend != null && rend.sharedMaterial != null)
@@ -242,7 +281,7 @@ namespace RuneWorkbench.MR
                 return;
             }
 
-            GUILayout.BeginArea(new Rect(12f, 12f, 290f, 290f), "MR Симулятор (без VR)", GUI.skin.window);
+            GUILayout.BeginArea(new Rect(12f, 12f, 300f, 360f), "MR Симулятор (без VR)", GUI.skin.window);
 
             GUILayout.Label("Управление в редакторе:\n• ПКМ + Мышь: обзор головой\n• W, A, S, D, Q, E: полёт камеры\n• ЛКМ: щипок пальцем / черчение");
 
@@ -264,10 +303,22 @@ namespace RuneWorkbench.MR
                     GUILayout.Label("✓ Верстак настроен и готов!", GUI.skin.box);
 
                     GUILayout.Space(4f);
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Купить для заказа", GUILayout.Height(28f)))
+                    {
+                        BuyMissingForCurrentOrder();
+                    }
+                    if (GUILayout.Button("Сдать артефакт", GUILayout.Height(28f)))
+                    {
+                        DeliverFirstArtifact();
+                    }
+                    GUILayout.EndHorizontal();
+
+                    GUILayout.Space(6f);
                     GUILayout.Label("Авточерчение эталонных рун:");
 
                     GUILayout.BeginHorizontal();
-                    if (GUILayout.Button("Соулу (⚡)"))
+                    if (GUILayout.Button("Соулу (○)"))
                     {
                         DrawMockShape(0); // Circle / Sowilo
                     }
@@ -275,7 +326,7 @@ namespace RuneWorkbench.MR
                     {
                         DrawMockShape(1); // Corner / Kenaz
                     }
-                    if (GUILayout.Button("Турисаз (▷)"))
+                    if (GUILayout.Button("Турисаз (△)"))
                     {
                         DrawMockShape(2); // Triangle / Thurisaz
                     }
@@ -284,6 +335,70 @@ namespace RuneWorkbench.MR
             }
 
             GUILayout.EndArea();
+        }
+
+        private void BuyMissingForCurrentOrder()
+        {
+            if (session == null) session = FindAnyObjectByType<GameSession>();
+            if (bridge == null) bridge = FindAnyObjectByType<MrGameBridge>();
+
+            if (session == null || !session.IsConfigured || bridge == null)
+            {
+                return;
+            }
+
+            ActiveOrder order = session.Orders.Current;
+            if (order == null || order.Recipe == null)
+            {
+                return;
+            }
+
+            Dictionary<IngredientData, int> existing = new Dictionary<IngredientData, int>();
+            IReadOnlyList<IngredientData> onWorkbench = bridge.Workbench;
+            for (int i = 0; i < onWorkbench.Count; i++)
+            {
+                IngredientData item = onWorkbench[i];
+                if (item == null) continue;
+                existing.TryGetValue(item, out int count);
+                existing[item] = count + 1;
+            }
+
+            List<IngredientRequirement> requirements = order.Recipe.ingredients;
+            for (int i = 0; i < requirements.Count; i++)
+            {
+                IngredientRequirement req = requirements[i];
+                if (req.ingredient == null) continue;
+
+                existing.TryGetValue(req.ingredient, out int have);
+                int missing = req.count - have;
+                for (int k = 0; k < missing; k++)
+                {
+                    if (!bridge.TryBuy(req.ingredient))
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void DeliverFirstArtifact()
+        {
+            if (CraftedArtifact.ActiveArtifacts.Count == 0)
+            {
+                return;
+            }
+
+            DeliveryPortal portal = FindAnyObjectByType<DeliveryPortal>();
+            if (portal == null)
+            {
+                return;
+            }
+
+            CraftedArtifact artifact = CraftedArtifact.ActiveArtifacts[0];
+            if (artifact != null && !artifact.IsBeingDelivered)
+            {
+                artifact.transform.position = portal.transform.position + portal.transform.up * 0.12f;
+            }
         }
 
         private void DrawMockShape(int shapeIndex)
@@ -315,18 +430,22 @@ namespace RuneWorkbench.MR
                     points.Add(center + zone.TransformDirection(local));
                 }
             }
-            else if (shapeIndex == 1) // Kenaz (<)
+            else if (shapeIndex == 1) // Kenaz (< — ровный угол 90°, интерполяция ≥ 8 точек)
             {
-                points.Add(center + zone.TransformDirection(new Vector3(radius, 0.005f, radius)));
-                points.Add(center + zone.TransformDirection(new Vector3(-radius, 0.005f, 0f)));
-                points.Add(center + zone.TransformDirection(new Vector3(radius, 0.005f, -radius)));
+                Vector3 a = center + zone.TransformDirection(new Vector3(0f, 0.005f, radius));
+                Vector3 b = center + zone.TransformDirection(new Vector3(-radius, 0.005f, 0f));
+                Vector3 c = center + zone.TransformDirection(new Vector3(0f, 0.005f, -radius));
+                AddSegment(points, a, b, 10);
+                AddSegment(points, b, c, 10);
             }
-            else // Thurisaz (Triangle)
+            else // Thurisaz (Triangle — интерполяция ≥ 8 точек)
             {
-                points.Add(center + zone.TransformDirection(new Vector3(-radius, 0.005f, -radius)));
-                points.Add(center + zone.TransformDirection(new Vector3(radius, 0.005f, -radius)));
-                points.Add(center + zone.TransformDirection(new Vector3(0f, 0.005f, radius)));
-                points.Add(center + zone.TransformDirection(new Vector3(-radius, 0.005f, -radius)));
+                Vector3 a = center + zone.TransformDirection(new Vector3(-radius, 0.005f, -radius));
+                Vector3 b = center + zone.TransformDirection(new Vector3(radius, 0.005f, -radius));
+                Vector3 c = center + zone.TransformDirection(new Vector3(0f, 0.005f, radius));
+                AddSegment(points, a, b, 8);
+                AddSegment(points, b, c, 8);
+                AddSegment(points, c, a, 8);
             }
 
             // Имитируем плавный щипок и рисование по столу
@@ -346,6 +465,15 @@ namespace RuneWorkbench.MR
             yield return new WaitForSeconds(0.05f);
 
             _isDrawingAutomatedRune = false;
+        }
+
+        private static void AddSegment(List<Vector3> points, Vector3 from, Vector3 to, int steps)
+        {
+            int start = points.Count == 0 ? 0 : 1;
+            for (int i = start; i <= steps; i++)
+            {
+                points.Add(Vector3.Lerp(from, to, i / (float)steps));
+            }
         }
 
         private void OnDestroy()

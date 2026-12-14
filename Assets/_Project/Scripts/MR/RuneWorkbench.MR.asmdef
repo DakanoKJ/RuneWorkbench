@@ -7,7 +7,8 @@
         "Oculus.Interaction",
         "Oculus.Interaction.OVR",
         "meta.xr.mrutilitykit",
-        "Unity.TextMeshPro"
+        "Unity.TextMeshPro",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

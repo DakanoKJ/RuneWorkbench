@@ -82,6 +82,7 @@ namespace RuneWorkbench.MR
                 bridge.WorkbenchChanged += Refresh;
                 bridge.CraftResolved += HandleCraftResolved;
                 bridge.PurchaseRejected += HandlePurchaseRejected;
+                bridge.EmergencyAdvanceGranted += HandleEmergencyAdvanceGranted;
             }
 
             if (area != null)
@@ -126,6 +127,7 @@ namespace RuneWorkbench.MR
                 bridge.WorkbenchChanged -= Refresh;
                 bridge.CraftResolved -= HandleCraftResolved;
                 bridge.PurchaseRejected -= HandlePurchaseRejected;
+                bridge.EmergencyAdvanceGranted -= HandleEmergencyAdvanceGranted;
             }
 
             if (portal != null)
@@ -238,12 +240,15 @@ namespace RuneWorkbench.MR
             {
                 case CraftOutcome.WrongRune:
                     ShowFeedback("Не та руна", Bad);
+                    area?.FlashError();
                     break;
                 case CraftOutcome.WrongIngredients:
                     ShowFeedback("Не те ингредиенты", Bad);
+                    area?.FlashError();
                     break;
                 case CraftOutcome.RuneNotRecognized:
                     ShowFeedback("Руна не распознана — начертите ещё раз", Warning);
+                    area?.FlashError(0.45f);
                     break;
                 case CraftOutcome.NoActiveOrder:
                     ShowFeedback("Сейчас нет заказа", Warning);
@@ -273,6 +278,11 @@ namespace RuneWorkbench.MR
         private void HandlePurchaseRejected(IngredientData ingredient)
         {
             ShowFeedback(session.Score.IsGameOver ? "Партия окончена" : "Не хватает монет", Warning);
+        }
+
+        private void HandleEmergencyAdvanceGranted(int amount)
+        {
+            ShowFeedback("Аванс гильдии: +" + amount + " мон.", Warning);
         }
 
         private void HandleFinalCraftUnlocked()
@@ -339,8 +349,51 @@ namespace RuneWorkbench.MR
             }
 
             ShowRune(order != null ? order.Recipe.requiredRune : null);
+            UpdateTableMatReaction(order);
+            GameSettingsStore.RecordProgress(session.Score.Currency, session.Orders.CompletedOrders);
             _shownSeconds = -1;
             UpdateTimer();
+        }
+
+        private void UpdateTableMatReaction(ActiveOrder order)
+        {
+            if (area == null)
+            {
+                return;
+            }
+
+            if (order != null && order.Recipe != null && AreAllIngredientsReady(order.Recipe))
+            {
+                // Все ингредиенты собраны — рунический круг переливается изумрудно-золотым («Можно чертить!»)
+                area.SetMatState(new Color(0.20f, 0.96f, 0.56f, 1f), new Color(0.76f, 1.0f, 0.72f, 1f), 1.9f);
+            }
+            else
+            {
+                area.SetMatState(new Color(1.0f, 0.68f, 0.20f, 1f), new Color(1.0f, 0.88f, 0.48f, 1f), 1.0f);
+            }
+        }
+
+        private bool AreAllIngredientsReady(RecipeData recipe)
+        {
+            if (recipe == null || recipe.ingredients == null || recipe.ingredients.Count == 0)
+            {
+                return false;
+            }
+
+            int totalRequired = 0;
+            for (int i = 0; i < recipe.ingredients.Count; i++)
+            {
+                IngredientRequirement req = recipe.ingredients[i];
+                if (req.ingredient == null) continue;
+                totalRequired += req.count;
+                _onWorkbench.TryGetValue(req.ingredient, out int have);
+                if (have != req.count)
+                {
+                    return false;
+                }
+            }
+
+            return bridge != null && bridge.Workbench.Count == totalRequired;
         }
 
         private string TitleFor(ActiveOrder order)
@@ -374,9 +427,9 @@ namespace RuneWorkbench.MR
                 int have;
                 _onWorkbench.TryGetValue(requirement.ingredient, out have);
 
-                // Собранное с запасом подсвечено зелёным, недостающее — обычным.
+                // Собранное с запасом подсвечено тёмно-зелёным (контрастно на пергаменте), недостающее — обычным.
                 bool enough = have >= requirement.count;
-                _text.Append(enough ? "<color=#73E680>" : "")
+                _text.Append(enough ? "<color=#1B6E2D>" : "")
                     .Append("• ").Append(requirement.ingredient.displayName)
                     .Append("  ").Append(have).Append('/').Append(requirement.count)
                     .Append(enough ? "</color>" : "")
@@ -440,13 +493,18 @@ namespace RuneWorkbench.MR
             }
         }
 
+        private bool _wasPaused;
+        private Material _timerBarMaterial;
+        private static readonly Color PausedBarColor = new Color(0.78f, 0.56f, 0.18f);
+
         /// <summary>
-        /// Полоска таймера и секунды. Текст меняется раз в секунду, полоска —
-        /// каждый кадр, цвет уходит от зелёного к красному.
+        /// Полоска таймера и секунды. Текст меняется раз в секунду или при паузе,
+        /// полоска — каждый кадр, цвет уходит от зелёного к красному (на паузе — янтарный).
         /// </summary>
         private void UpdateTimer()
         {
             ActiveOrder order = _subscribed ? session.Orders.Current : null;
+            bool paused = session != null && session.IsPaused;
 
             if (timerBar != null)
             {
@@ -458,22 +516,28 @@ namespace RuneWorkbench.MR
                     timerBar.SetPosition(0, new Vector3(left, 0f, 0f));
                     timerBar.SetPosition(1, new Vector3(left + timerBarWidth * fill, 0f, 0f));
 
-                    // URP Unlit не берёт цвет вершин, поэтому цвет — через
-                    // материал; экземпляр создаётся один раз при первом обращении.
-                    timerBar.material.color = Color.Lerp(Bad, Good, fill);
+                    if (_timerBarMaterial == null)
+                    {
+                        _timerBarMaterial = timerBar.material;
+                    }
+                    _timerBarMaterial.color = paused ? PausedBarColor : Color.Lerp(Bad, Good, fill);
                 }
             }
 
             if (order == null || title == null)
             {
+                _wasPaused = paused;
                 return;
             }
 
             int seconds = Mathf.CeilToInt(order.TimeRemaining);
-            if (seconds != _shownSeconds)
+            if (seconds != _shownSeconds || paused != _wasPaused)
             {
                 _shownSeconds = seconds;
-                title.text = order.Recipe.displayName + "   " + seconds + " с";
+                _wasPaused = paused;
+                title.text = paused
+                    ? "<color=#A64B00>[ПАУЗА]</color> " + order.Recipe.displayName + "  " + seconds + " с"
+                    : order.Recipe.displayName + "   " + seconds + " с";
             }
         }
 

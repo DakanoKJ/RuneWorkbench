@@ -16,5 +16,5 @@ MonoBehaviour:
   startingReputation: 3
   reputationLossPerFailure: 1
   finalCraftCurrencyThreshold: 100
-  ordersPerTier: 3
+  ordersPerTier: 2
   pauseBetweenOrders: 2

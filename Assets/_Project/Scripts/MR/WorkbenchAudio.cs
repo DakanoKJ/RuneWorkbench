@@ -23,15 +23,81 @@ namespace RuneWorkbench.MR
         [SerializeField] private AudioClip strokeTickClip;
         [SerializeField] private AudioClip purchaseClip;
 
+        [Header("Фоновая музыка (CC0)")]
+        [SerializeField] private AudioClip musicClip;
+        [Range(0f, 1f)] [SerializeField] private float musicVolume = 0.22f;
+        [SerializeField] private bool playMusicOnStart = true;
+
         [Header("Громкость")]
         [Range(0f, 1f)] [SerializeField] private float masterVolume = 0.85f;
         [Range(0f, 1f)] [SerializeField] private float strokeVolume = 0.4f;
 
         private AudioSource _audioSource;
+        private AudioSource _coinSource;
+        private AudioSource _musicSource;
         private float _lastStrokeSoundTime;
+
+        /// <summary>Выключен ли весь звук и музыка на верстаке.</summary>
+        public bool IsMuted { get; private set; }
+
+        /// <summary>Текущая громкость эффектов (0..1).</summary>
+        public float SfxVolume => masterVolume;
+
+        /// <summary>Текущая громкость фоновой музыки (0..1).</summary>
+        public float MusicVolume => musicVolume;
+
+        /// <summary>Переключает режим без звука для эффектов и фоновой музыки.</summary>
+        public void ToggleMute()
+        {
+            SetMuted(!IsMuted);
+        }
+
+        public void SetMuted(bool muted)
+        {
+            IsMuted = muted;
+            GameSettingsStore.IsMuted = muted;
+            ApplyAudioSettings();
+        }
+
+        public void SetSfxVolume(float volume)
+        {
+            masterVolume = Mathf.Clamp01(volume);
+            GameSettingsStore.SfxVolume = masterVolume;
+            ApplyAudioSettings();
+        }
+
+        public void SetMusicVolume(float volume)
+        {
+            musicVolume = Mathf.Clamp01(volume);
+            GameSettingsStore.MusicVolume = musicVolume;
+            ApplyAudioSettings();
+        }
+
+        private void ApplyAudioSettings()
+        {
+            if (_audioSource != null)
+            {
+                _audioSource.mute = IsMuted;
+            }
+
+            if (_coinSource != null)
+            {
+                _coinSource.mute = IsMuted;
+            }
+
+            if (_musicSource != null)
+            {
+                _musicSource.mute = IsMuted;
+                _musicSource.volume = musicVolume;
+            }
+        }
 
         private void Awake()
         {
+            masterVolume = GameSettingsStore.SfxVolume;
+            musicVolume = GameSettingsStore.MusicVolume;
+            IsMuted = GameSettingsStore.IsMuted;
+
             // Создаём отдельный дочерний эмиттер для воспроизведения 3D-звука в пространстве.
             // Ни в коем случае нельзя перемещать собственный transform (MR), иначе при черчении
             // рун и проигрывании звуков весь верстак и его элементы смещаются вслед за пальцем!
@@ -39,12 +105,39 @@ namespace RuneWorkbench.MR
             emitterObj.transform.SetParent(transform, false);
             _audioSource = emitterObj.AddComponent<AudioSource>();
             _audioSource.playOnAwake = false;
-            _audioSource.spatialBlend = 1f; // Полный пространственный 3D-звук
+            _audioSource.spatialBlend = 1f;
             _audioSource.rolloffMode = AudioRolloffMode.Linear;
             _audioSource.minDistance = 0.2f;
             _audioSource.maxDistance = 5f;
 
+            GameObject coinObj = new GameObject("CoinEmitter");
+            coinObj.transform.SetParent(transform, false);
+            _coinSource = coinObj.AddComponent<AudioSource>();
+            _coinSource.playOnAwake = false;
+            _coinSource.spatialBlend = 1f;
+            _coinSource.rolloffMode = AudioRolloffMode.Linear;
+            _coinSource.minDistance = 0.2f;
+            _coinSource.maxDistance = 5f;
+
+            GameObject musicObj = new GameObject("MusicEmitter");
+            musicObj.transform.SetParent(transform, false);
+            _musicSource = musicObj.AddComponent<AudioSource>();
+            _musicSource.playOnAwake = false;
+            _musicSource.loop = true;
+            _musicSource.spatialBlend = 0f;
+
+            ApplyAudioSettings();
             InitializeClips();
+        }
+
+        private void Start()
+        {
+            if (playMusicOnStart && musicClip != null && _musicSource != null)
+            {
+                _musicSource.clip = musicClip;
+                ApplyAudioSettings();
+                _musicSource.Play();
+            }
         }
 
         private void InitializeClips()
@@ -88,6 +181,46 @@ namespace RuneWorkbench.MR
         public void PlayCoin(Vector3? position = null)
         {
             PlayOneShot(coinClip, position, masterVolume * 0.8f);
+        }
+
+        /// <summary>
+        /// Характерный каскадный звон рассыпавшихся золотых монет из портала с разбросом высоты тона.
+        /// </summary>
+        public void PlayCoinCascade(Vector3? position = null)
+        {
+            if (coinClip == null || _coinSource == null || IsMuted)
+            {
+                return;
+            }
+
+            StartCoroutine(CoinCascadeRoutine(position));
+        }
+
+        private System.Collections.IEnumerator CoinCascadeRoutine(Vector3? position)
+        {
+            float[] pitches = { 0.95f, 1.04f, 1.12f, 1.18f };
+            float[] delays = { 0f, 0.11f, 0.14f, 0.18f };
+
+            if (position.HasValue && _coinSource != null)
+            {
+                _coinSource.transform.position = position.Value;
+            }
+
+            for (int i = 0; i < pitches.Length; i++)
+            {
+                if (delays[i] > 0f)
+                {
+                    yield return new WaitForSeconds(delays[i]);
+                }
+
+                if (_coinSource == null || coinClip == null || IsMuted)
+                {
+                    yield break;
+                }
+
+                _coinSource.pitch = pitches[i];
+                _coinSource.PlayOneShot(coinClip, masterVolume * (0.85f - i * 0.12f));
+            }
         }
 
         public void PlayPurchase(Vector3? position = null)

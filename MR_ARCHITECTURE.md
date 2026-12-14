@@ -110,26 +110,30 @@ EditMode-тестах без сцены, без шлема и без Meta SDK.
 
 | Сборка | Модули | Зависимость от Meta SDK |
 |---|---|---|
-| `RuneWorkbench.Core` | Data Layer, `OrderManager`, `ScoreManager`, `CraftingValidator`, реализация Dollar-1 | нет |
-| `RuneWorkbench.MR` | `IngredientSpawner`, источник траектории пальца, Depth API, привязка верстака к столу | да |
-| `RuneWorkbench.Editor` | `RuneRecorder` — запись эталонов в `RuneData` | нет |
-| `RuneWorkbench.Tests.EditMode` | тесты логики заказов и распознавания | нет |
+| `RuneWorkbench.Core` | Data Layer, `OrderManager`, `ScoreManager`, `CraftingValidator`, реализация Dollar-1, `GameSession` | нет |
+| `RuneWorkbench.MR` | `RoomSurfaces`, `WorkbenchSetup`, `WorkbenchArea`, `TableStrokeInput`, `MrGameBridge`, `OrderBoard`, `IngredientShop`, `WorkbenchItems`, `IngredientGrab`, `CraftedArtifact`, `DeliveryPortal`, `WorkbenchVfx`, `WorkbenchAudio`, `EditorMrSimulator` | да |
+| `RuneWorkbench.Editor` | `RuneRecorderWindow` (запись эталонов в `RuneData`), `DemoContentGenerator`, `MrSceneGenerator`, `MrSmokeTest`, `QuestBuilder` | нет (часть MR-утилит ссылается на `RuneWorkbench.MR`) |
+| `RuneWorkbench.Tests.EditMode` | тесты логики заказов, баланса, сессии и распознавания Dollar-1 | нет |
 
 Практический смысл: `RuneRecognizer` получает уже готовый список 2D-точек и
 не знает, откуда они — от пальца в шлеме или от мыши в Editor. Поэтому
 алгоритм и весь игровой цикл отлаживаются без шлема, а на устройство
 выносится только то, что без него принципиально не проверить.
 
-## Что не входит в текущую архитектуру (проектируется отдельно)
+## Реализованный MR- и презентационный слой
 
-- **UI-слой** — отображение текущего заказа, таймера, репутации, валюты
-- **Эффекты** — партиклы успеха/провала крафта, звук
-- **Инструмент записи эталонных рун** — editor-утилита `RuneRecorder` для
-  создания `RuneData` без ручного ввода координат (место определено —
-  сборка `RuneWorkbench.Editor`, реализация впереди)
-- **Интеграция с реальным MRUK API** — привязка спавна к типам поверхностей
-  (Table/Floor) — на уровне архитектуры зона ответственности определена
-  (`IngredientSpawner`), реализация API-вызовов — отдельная задача
+Поверх платформенно-независимого ядра уже реализованы и подключены в `MR_Sandbox.unity`:
+
+- **Пространственный UI (`OrderBoard`, `IngredientShop`, `FingerButton`)** — табличка заказа с таймером, превью руны, списком ингредиентов, репутацией/монетами, уведомлениями (включая «Аванс гильдии» при нехватке монет) и кнопкой «Заново»; лавка ингредиентов справа от верстака с возвратом покупок.
+- **Физические предметы и сдача заказов (`WorkbenchItems`, `IngredientGrab`, `CraftedArtifact`, `DeliveryPortal`)** — 3D-ингредиенты на верстаке с захватом рукой (Meta Interaction SDK) и возвратом при отпускании мимо стола; парящий артефакт после успешного крафта и портал слева для его доставки за бонусные монеты.
+- **Эффекты и звук (`WorkbenchVfx`, `WorkbenchAudio`)** — искры при черчении рун, золотой всплеск успеха, дым ошибки, плавное затухание нераспознанного штриха и 3D-звуки с процедурным синтезом по умолчанию.
+- **Инструменты редактора и отладка без шлема (`RuneRecorderWindow`, `EditorMrSimulator`, `MrSmokeTest`, `QuestBuilder`)** — запись эталонов рун мышью, симулятор MR-стола в Play Mode, автоматическая проверка сцены и сборка APK для Meta Quest.
+
+## Что остаётся на следующие итерации
+
+- **Финальный крафт (кульминация партии)** — порог `finalCraftCurrencyThreshold` уже отслеживается в `ScoreManager` и отображается уведомлением на `OrderBoard`, но особый финальный рецепт/экран победы ещё предстоит оформить.
+- **Авторские звуки вместо процедурных** — `WorkbenchAudio` поддерживает подстановку внешних `AudioClip` через инспектор поверх синтезированных заглушек.
+- **Спавн ингредиентов на поверхностях комнаты** — при расширении геймплея за пределы лавки у верстака можно задействовать MRUK-анкеры всей комнаты (`RoomSurfaces`).
 
 ## Обоснование архитектурного решения (для отчёта)
 

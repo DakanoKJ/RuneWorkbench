@@ -18,6 +18,33 @@ namespace RuneWorkbench.MR
         [Tooltip("Контур зоны: без него игрок не видит, где верстак")]
         [SerializeField] private LineRenderer outline;
 
+        [Tooltip("Светящийся алхимический коврик-круг на поверхности верстака")]
+        [SerializeField] private Transform runicMat;
+
+        [SerializeField] private Renderer runicMatRenderer;
+
+        private static readonly int AspectId = Shader.PropertyToID("_Aspect");
+        private static readonly int GlowColorId = Shader.PropertyToID("_GlowColor");
+        private static readonly int AccentColorId = Shader.PropertyToID("_AccentColor");
+        private static readonly int SpinSpeedId = Shader.PropertyToID("_SpinSpeed");
+        private static readonly int IntensityId = Shader.PropertyToID("_Intensity");
+
+        private static readonly Color DefaultGlow = new Color(1.0f, 0.68f, 0.20f, 1f);
+        private static readonly Color DefaultAccent = new Color(1.0f, 0.88f, 0.48f, 1f);
+        private static readonly Color ErrorGlow = new Color(1.0f, 0.18f, 0.10f, 1f);
+        private static readonly Color ErrorAccent = new Color(1.0f, 0.55f, 0.35f, 1f);
+
+        private MaterialPropertyBlock _matPropBlock;
+        private OVRSpatialAnchor _spatialAnchor;
+
+        private Color _targetGlow = DefaultGlow;
+        private Color _targetAccent = DefaultAccent;
+        private float _targetSpin = 1.0f;
+        private Color _currentGlow = DefaultGlow;
+        private Color _currentAccent = DefaultAccent;
+        private float _currentSpin = 1.0f;
+        private float _errorFlashUntil;
+
         /// <summary>Ширина (X) и глубина (Z) зоны, метры.</summary>
         public Vector2 Size { get; private set; }
 
@@ -34,11 +61,54 @@ namespace RuneWorkbench.MR
             UpdateOutline();
         }
 
+        private void Update()
+        {
+            if (!IsDefined || runicMatRenderer == null)
+            {
+                return;
+            }
+
+            bool flashingError = Time.time < _errorFlashUntil;
+            Color desiredGlow = flashingError ? ErrorGlow : _targetGlow;
+            Color desiredAccent = flashingError ? ErrorAccent : _targetAccent;
+            float desiredSpin = flashingError ? 2.6f : _targetSpin;
+            float desiredIntensity = flashingError ? 1.15f : (_targetSpin > 1.3f ? 0.95f : 0.75f);
+
+            float t = 1f - Mathf.Exp(-7f * Time.deltaTime);
+            _currentGlow = Color.Lerp(_currentGlow, desiredGlow, t);
+            _currentAccent = Color.Lerp(_currentAccent, desiredAccent, t);
+            _currentSpin = Mathf.Lerp(_currentSpin, desiredSpin, t);
+
+            if (_matPropBlock == null) _matPropBlock = new MaterialPropertyBlock();
+            runicMatRenderer.GetPropertyBlock(_matPropBlock);
+            _matPropBlock.SetColor(GlowColorId, _currentGlow);
+            _matPropBlock.SetColor(AccentColorId, _currentAccent);
+            _matPropBlock.SetFloat(SpinSpeedId, _currentSpin);
+            _matPropBlock.SetFloat(IntensityId, desiredIntensity);
+            runicMatRenderer.SetPropertyBlock(_matPropBlock);
+        }
+
+        /// <summary>Меняет цвет и скорость вращения рунического круга (например, изумрудный при собранных ингредиентах).</summary>
+        public void SetMatState(Color glow, Color accent, float spinSpeed)
+        {
+            _targetGlow = glow;
+            _targetAccent = accent;
+            _targetSpin = spinSpeed;
+        }
+
+        /// <summary>Краткая алая вспышка рунического круга при ошибке крафта.</summary>
+        public void FlashError(float duration = 0.7f)
+        {
+            _errorFlashUntil = Time.time + duration;
+        }
+
         public void Define(Pose pose, Vector2 size)
         {
+            ClearSpatialAnchor();
             transform.SetPositionAndRotation(pose.position, pose.rotation);
             Size = size;
             IsDefined = true;
+            AttachSpatialAnchor();
             UpdateOutline();
             Defined?.Invoke();
         }
@@ -51,8 +121,30 @@ namespace RuneWorkbench.MR
             }
 
             IsDefined = false;
+            ClearSpatialAnchor();
             UpdateOutline();
             Cleared?.Invoke();
+        }
+
+        private void AttachSpatialAnchor()
+        {
+            // Пространственный якорь Meta Quest фиксирует позу верстака в реальной комнате
+            // (устраняет дрейф при ручной разметке стола, когда MRUK не используется).
+            if (Application.isEditor || !Application.isPlaying)
+            {
+                return;
+            }
+
+            _spatialAnchor = gameObject.AddComponent<OVRSpatialAnchor>();
+        }
+
+        private void ClearSpatialAnchor()
+        {
+            if (_spatialAnchor != null)
+            {
+                Destroy(_spatialAnchor);
+                _spatialAnchor = null;
+            }
         }
 
         /// <summary>
@@ -95,6 +187,23 @@ namespace RuneWorkbench.MR
 
         private void UpdateOutline()
         {
+            if (runicMat != null)
+            {
+                runicMat.gameObject.SetActive(IsDefined);
+                if (IsDefined)
+                {
+                    runicMat.localScale = new Vector3(Size.x, Size.y, 1f);
+                    if (runicMatRenderer != null)
+                    {
+                        if (_matPropBlock == null) _matPropBlock = new MaterialPropertyBlock();
+                        float aspect = Size.x / Mathf.Max(0.1f, Size.y);
+                        runicMatRenderer.GetPropertyBlock(_matPropBlock);
+                        _matPropBlock.SetFloat(AspectId, aspect);
+                        runicMatRenderer.SetPropertyBlock(_matPropBlock);
+                    }
+                }
+            }
+
             if (outline == null)
             {
                 return;

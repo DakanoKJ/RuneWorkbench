@@ -28,6 +28,9 @@ namespace RuneWorkbench.Core.Orders
         public bool IsRunning { get; private set; }
         public int CompletedOrders { get; private set; }
 
+        /// <summary>Дополнительное время к каждому заказу от улучшения мастерской «Песочные часы».</summary>
+        public float BonusOrderTimeSeconds { get; set; }
+
         /// <summary>Тир растёт только от выполненных заказов, провалы прогрессию не двигают.</summary>
         public int CurrentTier
         {
@@ -66,6 +69,7 @@ namespace RuneWorkbench.Core.Orders
         {
             Stop();
             CompletedOrders = 0;
+            BonusOrderTimeSeconds = 0f;
             _previousRecipe = null;
         }
 
@@ -132,7 +136,7 @@ namespace RuneWorkbench.Core.Orders
             }
 
             _previousRecipe = recipe;
-            Current = new ActiveOrder(recipe);
+            Current = new ActiveOrder(recipe, BonusOrderTimeSeconds);
 
             OrderStarted?.Invoke(Current);
         }

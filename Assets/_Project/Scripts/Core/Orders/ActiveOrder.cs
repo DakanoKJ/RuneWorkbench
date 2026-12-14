@@ -23,11 +23,20 @@ namespace RuneWorkbench.Core.Orders
             get { return TimeRemaining <= 0f; }
         }
 
-        public ActiveOrder(RecipeData recipe)
+        public ActiveOrder(RecipeData recipe, float bonusSeconds = 0f)
         {
             Recipe = recipe;
-            TimeLimit = recipe.timeLimitSeconds;
-            TimeRemaining = recipe.timeLimitSeconds;
+            float total = Mathf.Max(1f, recipe.timeLimitSeconds + Mathf.Max(0f, bonusSeconds));
+            TimeLimit = total;
+            TimeRemaining = total;
+        }
+
+        public void AddTime(float extraSeconds)
+        {
+            if (extraSeconds > 0f)
+            {
+                TimeRemaining += extraSeconds;
+            }
         }
 
         internal void Tick(float deltaTime)

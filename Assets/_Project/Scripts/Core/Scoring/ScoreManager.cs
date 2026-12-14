@@ -118,5 +118,18 @@ namespace RuneWorkbench.Core.Scoring
                 GameOver?.Invoke();
             }
         }
+
+        /// <summary>Восстанавливает репутацию (например, через улучшение мастерской), не выше стартового максимума.</summary>
+        public bool RestoreReputation(int amount = 1)
+        {
+            if (amount <= 0 || IsGameOver || Reputation >= _balance.startingReputation)
+            {
+                return false;
+            }
+
+            Reputation = Math.Min(_balance.startingReputation, Reputation + amount);
+            ReputationChanged?.Invoke(Reputation);
+            return true;
+        }
     }
 }

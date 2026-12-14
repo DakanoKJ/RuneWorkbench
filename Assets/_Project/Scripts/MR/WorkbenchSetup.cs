@@ -54,6 +54,9 @@ namespace RuneWorkbench.MR
         [Tooltip("Растёт на кончике пальца, пока держится щипок")]
         [SerializeField] private Transform holdIndicator;
 
+        [Tooltip("Магический луч от первого угла к пальцу во время ручной разметки")]
+        [SerializeField] private LineRenderer markingBeam;
+
         [Header("Ожидание комнаты")]
         [Tooltip("Сколько ждать стол от MRUK, прежде чем перейти к ручной разметке, секунды. " +
                  "Через Link комната может не прийти вовсе")]
@@ -180,6 +183,7 @@ namespace RuneWorkbench.MR
             SetActive(firstCornerMarker, false);
             SetActive(secondCornerMarker, false);
             SetActive(holdIndicator, false);
+            HideMarkingBeam();
             SetActive(RemarkTransform(), false);
             ShowButtons(false);
             EnterStage(Stage.WaitingForRoom, "Ищем стол…");
@@ -189,6 +193,16 @@ namespace RuneWorkbench.MR
         {
             _stageTime += Time.deltaTime;
 
+            if (firstCornerMarker != null && firstCornerMarker.gameObject.activeSelf)
+            {
+                firstCornerMarker.Rotate(Vector3.up, 90f * Time.deltaTime, Space.World);
+            }
+
+            if (secondCornerMarker != null && secondCornerMarker.gameObject.activeSelf)
+            {
+                secondCornerMarker.Rotate(Vector3.up, -90f * Time.deltaTime, Space.World);
+            }
+
             switch (_stage)
             {
                 case Stage.WaitingForRoom:
@@ -197,6 +211,7 @@ namespace RuneWorkbench.MR
                 case Stage.MarkingFirstCorner:
                 case Stage.MarkingSecondCorner:
                     UpdateMarking();
+                    UpdateMarkingBeam();
                     break;
             }
         }
@@ -545,6 +560,12 @@ namespace RuneWorkbench.MR
             }
         }
 
+        /// <summary>Публичный запуск перестановки стола (например, с панели управления MrControlPanel).</summary>
+        public void TriggerRemark()
+        {
+            HandleRemark();
+        }
+
         /// <summary>
         /// Игрок решил переставить верстак: время заказа стоит, купленное
         /// остаётся за игроком и ляжет на новый стол, разметка начинается заново.
@@ -612,6 +633,11 @@ namespace RuneWorkbench.MR
             _stage = stage;
             _stageTime = 0f;
 
+            if (stage != Stage.MarkingSecondCorner)
+            {
+                HideMarkingBeam();
+            }
+
             if (prompt != null)
             {
                 prompt.gameObject.SetActive(true);
@@ -619,6 +645,41 @@ namespace RuneWorkbench.MR
             }
 
             Debug.Log("Настройка верстака: " + stage, this);
+        }
+
+        private void UpdateMarkingBeam()
+        {
+            if (markingBeam == null || _stage != Stage.MarkingSecondCorner || hands == null)
+            {
+                return;
+            }
+
+            Vector3 tip;
+            if (!hands.TryGetPinch(out tip))
+            {
+                var tips = hands.IndexTips;
+                if (tips.Count == 0 || tips[0] == null)
+                {
+                    HideMarkingBeam();
+                    return;
+                }
+
+                tip = tips[0].position;
+            }
+
+            markingBeam.enabled = true;
+            markingBeam.positionCount = 2;
+            markingBeam.SetPosition(0, _firstCorner + Vector3.up * 0.006f);
+            markingBeam.SetPosition(1, new Vector3(tip.x, _firstCorner.y + 0.006f, tip.z));
+        }
+
+        private void HideMarkingBeam()
+        {
+            if (markingBeam != null)
+            {
+                markingBeam.positionCount = 0;
+                markingBeam.enabled = false;
+            }
         }
 
         private void ResetHold()

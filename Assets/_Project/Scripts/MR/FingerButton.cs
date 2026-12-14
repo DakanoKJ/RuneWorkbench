@@ -30,6 +30,21 @@ namespace RuneWorkbench.MR
                  "Исключает случайные срабатывания служебных кнопок вроде 'Переставить стол'")]
         [SerializeField] private bool requirePinch;
 
+        [Tooltip("Минимальная пауза после срабатывания, секунды (гасит дребезг трекинга рук)")]
+        [SerializeField] private float releaseCooldown = 0.65f;
+
+        [Tooltip("Сколько палец должен оставаться вне зоны, чтобы разрешить повторное нажатие, секунды")]
+        [SerializeField] private float exitGraceTime = 0.15f;
+
+        [Tooltip("Если включено, удержание пальца в зоне повторяет нажатие (удобно для покупки 2–3 предметов в лавке)")]
+        [SerializeField] private bool enableHoldRepeat;
+
+        [Tooltip("Пауза перед первым автоповтором при удержании, секунды")]
+        [SerializeField] private float repeatDelay = 0.38f;
+
+        [Tooltip("Интервал между повторными срабатываниями при удержании, секунды")]
+        [SerializeField] private float repeatInterval = 0.32f;
+
         public bool RequirePinch
         {
             get => requirePinch;
@@ -39,6 +54,10 @@ namespace RuneWorkbench.MR
         private Vector3 _visualScale;
         private float _held;
         private bool _pressed;
+        private float _cooldownRemaining;
+        private float _outsideTime;
+        private float _repeatHoldTime;
+        private float _pulseFlash;
 
         public event Action Pressed;
 
@@ -54,6 +73,10 @@ namespace RuneWorkbench.MR
         {
             _held = 0f;
             _pressed = false;
+            _cooldownRemaining = 0f;
+            _outsideTime = 0f;
+            _repeatHoldTime = 0f;
+            _pulseFlash = 0f;
             ShowProgress(0f);
         }
 
@@ -62,6 +85,16 @@ namespace RuneWorkbench.MR
             if (hands == null)
             {
                 return;
+            }
+
+            if (_cooldownRemaining > 0f)
+            {
+                _cooldownRemaining -= Time.deltaTime;
+            }
+
+            if (_pulseFlash > 0f)
+            {
+                _pulseFlash = Mathf.Max(0f, _pulseFlash - Time.deltaTime * 5f);
             }
 
             bool inside = false;
@@ -99,25 +132,49 @@ namespace RuneWorkbench.MR
 
             if (!inside)
             {
-                // Нажатие срабатывает один раз, повтор — только после того,
-                // как палец вышел из кнопки.
                 _held = 0f;
-                _pressed = false;
-                ShowProgress(0f);
+                _repeatHoldTime = 0f;
+                _outsideTime += Time.deltaTime;
+                if (_outsideTime >= exitGraceTime && _cooldownRemaining <= 0f)
+                {
+                    _pressed = false;
+                }
+                ShowProgress(_pulseFlash);
                 return;
             }
 
+            _outsideTime = 0f;
+
             if (_pressed)
+            {
+                if (enableHoldRepeat)
+                {
+                    _repeatHoldTime += Time.deltaTime;
+                    if (_repeatHoldTime >= repeatDelay)
+                    {
+                        _repeatHoldTime -= repeatInterval;
+                        _pulseFlash = 1f;
+                        Pressed?.Invoke();
+                    }
+                    ShowProgress(_pulseFlash * 0.85f + 0.25f);
+                }
+                return;
+            }
+
+            if (_cooldownRemaining > 0f)
             {
                 return;
             }
 
             _held += Time.deltaTime;
-            ShowProgress(_held / holdTime);
+            ShowProgress(_held / Mathf.Max(0.01f, holdTime));
 
             if (_held >= holdTime)
             {
                 _pressed = true;
+                _repeatHoldTime = 0f;
+                _pulseFlash = 1f;
+                _cooldownRemaining = releaseCooldown;
                 Pressed?.Invoke();
             }
         }

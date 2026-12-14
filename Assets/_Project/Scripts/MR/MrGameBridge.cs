@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using RuneWorkbench.Core;
 using RuneWorkbench.Core.Crafting;
 using RuneWorkbench.Core.Data;
+using RuneWorkbench.Core.Orders;
 using UnityEngine;
 
 namespace RuneWorkbench.MR
@@ -86,6 +87,9 @@ namespace RuneWorkbench.MR
         /// <summary>Покупка не прошла: не хватило монет или партия окончена.</summary>
         public event Action<IngredientData> PurchaseRejected;
 
+        /// <summary>Аванс гильдии при нехватке монет на минимальный набор нового заказа (защита от софтлока).</summary>
+        public event Action<int> EmergencyAdvanceGranted;
+
         private void Awake()
         {
             _session = GetComponent<GameSession>();
@@ -95,6 +99,7 @@ namespace RuneWorkbench.MR
         {
             if (_session != null && _session.Orders != null)
             {
+                _session.Orders.OrderStarted += HandleOrderStarted;
                 _session.Orders.OrderCompleted += HandleOrderCompleted;
             }
         }
@@ -123,8 +128,61 @@ namespace RuneWorkbench.MR
         {
             if (_session != null && _session.Orders != null)
             {
+                _session.Orders.OrderStarted -= HandleOrderStarted;
                 _session.Orders.OrderCompleted -= HandleOrderCompleted;
             }
+        }
+
+        private void HandleOrderStarted(ActiveOrder order)
+        {
+            if (order == null || order.Recipe == null || _session == null || !_session.IsConfigured || _session.Score.IsGameOver)
+            {
+                return;
+            }
+
+            int recipeCost = RecipeCost(order.Recipe);
+            int purchasingPower = _session.Score.Currency + WorkbenchValue();
+            if (purchasingPower < recipeCost)
+            {
+                int deficit = recipeCost - purchasingPower;
+                _session.Score.Refund(deficit);
+                audio?.PlayCoin();
+                EmergencyAdvanceGranted?.Invoke(deficit);
+            }
+        }
+
+        private int WorkbenchValue()
+        {
+            int total = 0;
+            for (int i = 0; i < _workbench.Count; i++)
+            {
+                if (_workbench[i] != null)
+                {
+                    total += _workbench[i].price;
+                }
+            }
+
+            return total;
+        }
+
+        private static int RecipeCost(RecipeData recipe)
+        {
+            if (recipe == null || recipe.ingredients == null)
+            {
+                return 0;
+            }
+
+            int total = 0;
+            for (int i = 0; i < recipe.ingredients.Count; i++)
+            {
+                IngredientRequirement req = recipe.ingredients[i];
+                if (req.ingredient != null && req.count > 0)
+                {
+                    total += req.ingredient.price * req.count;
+                }
+            }
+
+            return total;
         }
 
         private void HandleOrderCompleted(RecipeData recipe)
@@ -201,6 +259,7 @@ namespace RuneWorkbench.MR
         private void HandleRestarted()
         {
             _grabCount = 0;
+            _lastCompletedRecipe = null;
             ConsumeWorkbench();
             DestroyArtifacts();
         }

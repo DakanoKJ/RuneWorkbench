@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using RuneWorkbench.Core;
 using RuneWorkbench.Core.Data;
 using RuneWorkbench.Core.Runes;
 using RuneWorkbench.MR;
@@ -28,6 +29,7 @@ namespace RuneWorkbench.Editor
 
             TestTableHeightValidation(ref passed, ref failed);
             TestRuneRecognizerMatching(ref passed, ref failed);
+            TestRecipesAndBalance(ref passed, ref failed);
             TestSceneIntegrity(ref passed, ref failed);
 
             if (failed == 0)
@@ -89,15 +91,16 @@ namespace RuneWorkbench.Editor
         {
             RuneData sowilo = AssetDatabase.LoadAssetAtPath<RuneData>(DemoContentGenerator.RunePaths[0]);
             RuneData kenaz = AssetDatabase.LoadAssetAtPath<RuneData>(DemoContentGenerator.RunePaths[1]);
+            RuneData thurisaz = AssetDatabase.LoadAssetAtPath<RuneData>(DemoContentGenerator.RunePaths[2]);
 
-            if (sowilo == null || kenaz == null)
+            if (sowilo == null || kenaz == null || thurisaz == null)
             {
                 Debug.LogError("[MR Smoke Test] Не найдены эталонные ассеты рун для теста");
                 failed++;
                 return;
             }
 
-            RuneRecognizer recognizer = new RuneRecognizer(new[] { sowilo, kenaz });
+            RuneRecognizer recognizer = new RuneRecognizer(new[] { sowilo, kenaz, thurisaz });
 
             // Подаём идеальную траекторию руны Соулу (круг)
             RuneRecognitionResult resultSowilo = recognizer.Recognize(sowilo.strokePoints);
@@ -110,6 +113,57 @@ namespace RuneWorkbench.Editor
             AssertCheck(resultKenaz.IsRecognized && resultKenaz.Rune.id == "kenaz",
                 $"Распознавание Кеназ: {resultKenaz.Rune?.displayName} со счётом {resultKenaz.Score:F2}",
                 ref passed, ref failed);
+
+            // Подаём траекторию Турисаз (треугольник)
+            RuneRecognitionResult resultThurisaz = recognizer.Recognize(thurisaz.strokePoints);
+            AssertCheck(resultThurisaz.IsRecognized && resultThurisaz.Rune.id == "thurisaz",
+                $"Распознавание Турисаз: {resultThurisaz.Rune?.displayName} со счётом {resultThurisaz.Score:F2}",
+                ref passed, ref failed);
+        }
+
+        private static void TestRecipesAndBalance(ref int passed, ref int failed)
+        {
+            GameBalanceData balance = AssetDatabase.LoadAssetAtPath<GameBalanceData>(DemoContentGenerator.BalancePath);
+            AssertCheck(balance != null, "Ассет баланса GameBalance.asset загружен", ref passed, ref failed);
+
+            RecipeData[] recipes = DemoContentGenerator.LoadAll<RecipeData>(DemoContentGenerator.RecipePaths);
+            AssertCheck(recipes.Length == 6, $"Загружены все 6 рецептов (факт: {recipes.Length})", ref passed, ref failed);
+
+            bool hasTier0 = false;
+            bool hasTier1 = false;
+            bool hasTier2 = false;
+
+            for (int i = 0; i < recipes.Length; i++)
+            {
+                RecipeData recipe = recipes[i];
+                if (recipe == null)
+                {
+                    AssertCheck(false, $"Рецепт #{i} отсутствует", ref passed, ref failed);
+                    continue;
+                }
+
+                int cost = 0;
+                for (int k = 0; k < recipe.ingredients.Count; k++)
+                {
+                    IngredientRequirement req = recipe.ingredients[k];
+                    if (req.ingredient != null)
+                    {
+                        cost += req.ingredient.price * req.count;
+                    }
+                }
+
+                bool valid = recipe.requiredRune != null && recipe.ingredients.Count > 0 && recipe.currencyReward > cost && recipe.resultPrefab != null;
+                AssertCheck(valid,
+                    $"Рецепт «{recipe.displayName}» (тир {recipe.difficultyTier}): себестоимость {cost}, награда {recipe.currencyReward}, руна {recipe.requiredRune?.displayName}, 3D-префаб {recipe.resultPrefab?.name}",
+                    ref passed, ref failed);
+
+                if (recipe.difficultyTier == 0) hasTier0 = true;
+                if (recipe.difficultyTier == 1) hasTier1 = true;
+                if (recipe.difficultyTier == 2) hasTier2 = true;
+            }
+
+            AssertCheck(hasTier0 && hasTier1 && hasTier2,
+                "Представлены рецепты всех тиров сложности (0, 1 и 2)", ref passed, ref failed);
         }
 
         private static void TestSceneIntegrity(ref int passed, ref int failed)
@@ -133,6 +187,99 @@ namespace RuneWorkbench.Editor
 
                 WorkbenchSetup setup = mrRoot.GetComponentInChildren<WorkbenchSetup>(true);
                 AssertCheck(setup != null, "Компонент WorkbenchSetup найден в иерархии MR", ref passed, ref failed);
+
+                GameSession session = Object.FindAnyObjectByType<GameSession>(FindObjectsInactive.Include);
+                AssertCheck(session != null, "Компонент GameSession найден в сцене", ref passed, ref failed);
+
+                MrGameBridge bridge = Object.FindAnyObjectByType<MrGameBridge>(FindObjectsInactive.Include);
+                AssertCheck(bridge != null, "Компонент MrGameBridge найден в сцене", ref passed, ref failed);
+
+                OrderBoard board = mrRoot.GetComponentInChildren<OrderBoard>(true);
+                AssertCheck(board != null, "Компонент OrderBoard найден в сцене", ref passed, ref failed);
+
+                IngredientShop shop = mrRoot.GetComponentInChildren<IngredientShop>(true);
+                AssertCheck(shop != null, "Компонент IngredientShop найден в сцене", ref passed, ref failed);
+
+                DeliveryPortal portal = mrRoot.GetComponentInChildren<DeliveryPortal>(true);
+                AssertCheck(portal != null, "Компонент DeliveryPortal найден в сцене", ref passed, ref failed);
+
+                MrControlPanel controlPanel = mrRoot.GetComponentInChildren<MrControlPanel>(true);
+                AssertCheck(controlPanel != null, "Компонент MrControlPanel (Пауза/Звук/Переставить/Выход) найден в сцене", ref passed, ref failed);
+                if (controlPanel != null)
+                {
+                    SerializedObject sPanel = new SerializedObject(controlPanel);
+                    AssertCheck(sPanel.FindProperty("pauseLabel")?.objectReferenceValue != null &&
+                                sPanel.FindProperty("soundLabel")?.objectReferenceValue != null,
+                        "MrControlPanel.pauseLabel и soundLabel корректно привязаны к TMP_Text", ref passed, ref failed);
+                }
+
+                QuestPerformanceOptimizer perfOpt = mrRoot.GetComponent<QuestPerformanceOptimizer>();
+                AssertCheck(perfOpt != null, "Компонент QuestPerformanceOptimizer (FFR + 90Hz) подключён на MR", ref passed, ref failed);
+
+                Material portalMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/Portal_BlueVortex.mat");
+                AssertCheck(portalMat != null && portalMat.shader != null && portalMat.shader.name == "RuneWorkbench/BlueVortexPortal",
+                    "Материал Portal_BlueVortex.mat подключён к шейдеру RuneWorkbench/BlueVortexPortal", ref passed, ref failed);
+
+                Material dropletMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/Portal_Droplets.mat");
+                AssertCheck(dropletMat != null, "Материал Portal_Droplets.mat (архив капель) доступен", ref passed, ref failed);
+
+                Material coinMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/M_GoldCoin.mat");
+                AssertCheck(coinMat != null, "Материал M_GoldCoin.mat (3D золотые монеты из портала) создан", ref passed, ref failed);
+
+                if (portal != null)
+                {
+                    SerializedObject sPortal = new SerializedObject(portal);
+                    ParticleSystem coinPs = sPortal.FindProperty("deliverySplash")?.objectReferenceValue as ParticleSystem;
+                    ParticleSystemRenderer coinRend = coinPs != null ? coinPs.GetComponent<ParticleSystemRenderer>() : null;
+                    AssertCheck(coinRend != null && coinRend.renderMode == ParticleSystemRenderMode.Mesh && coinRend.mesh != null,
+                        $"PortalCoinSplash использует 3D-меш золотой монеты ({coinRend?.mesh?.name ?? "null"})", ref passed, ref failed);
+                    AssertCheck(coinPs != null && coinPs.collision.enabled && coinPs.collision.radiusScale <= 0.05f,
+                        $"PortalCoinSplash настроен с корректным радиусом коллизии 3D-монеты (radiusScale={coinPs?.collision.radiusScale:F3})",
+                        ref passed, ref failed);
+                }
+
+                LeftHandSettingsMenu settingsMenu = mrRoot.GetComponentInChildren<LeftHandSettingsMenu>(true);
+                AssertCheck(settingsMenu != null, "Компонент LeftHandSettingsMenu (меню настроек левой руки + ползунки) найден в сцене", ref passed, ref failed);
+
+                RuneTutorialGuide tutorialGuide = mrRoot.GetComponentInChildren<RuneTutorialGuide>(true);
+                AssertCheck(tutorialGuide != null, "Компонент RuneTutorialGuide (обучающая голограмма рун) найден в сцене", ref passed, ref failed);
+
+                WindowDragHandle[] handles = mrRoot.GetComponentsInChildren<WindowDragHandle>(true);
+                AssertCheck(handles != null && handles.Length >= 3,
+                    $"Деревянные ручки перетаскивания окон (WindowDragHandle) подключены ({handles?.Length ?? 0} шт.)", ref passed, ref failed);
+
+                Texture2D appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/_Project/Art/UI/AppIcon_RuneWorkbench.png");
+                AssertCheck(appIcon != null, "Иконка приложения AppIcon_RuneWorkbench.png (512x512) загружена", ref passed, ref failed);
+
+                string pkgId = PlayerSettings.GetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android);
+                AssertCheck(pkgId == "com.RuneWorkbench.MR", $"Android Package ID настроен корректно ({pkgId})", ref passed, ref failed);
+
+                Material runicMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/Workbench_RunicMat.mat");
+                AssertCheck(runicMat != null && runicMat.shader != null && runicMat.shader.name == "RuneWorkbench/RunicWorkbenchMat",
+                    "Материал Workbench_RunicMat.mat подключён к шейдеру RuneWorkbench/RunicWorkbenchMat", ref passed, ref failed);
+
+                WorkbenchItems items = mrRoot.GetComponentInChildren<WorkbenchItems>(true);
+                AssertCheck(items != null, "Компонент WorkbenchItems найден в сцене", ref passed, ref failed);
+
+                WorkbenchVfx vfx = mrRoot.GetComponentInChildren<WorkbenchVfx>(true);
+                AssertCheck(vfx != null, "Компонент WorkbenchVfx найден в сцене", ref passed, ref failed);
+                if (vfx != null)
+                {
+                    SerializedObject sVfx = new SerializedObject(vfx);
+                    AssertCheck(sVfx.FindProperty("sparkTexture")?.objectReferenceValue != null &&
+                                sVfx.FindProperty("burstTexture")?.objectReferenceValue != null,
+                        "WorkbenchVfx подключён к CC0-спрайтам частиц", ref passed, ref failed);
+                }
+
+                WorkbenchAudio audio = mrRoot.GetComponentInChildren<WorkbenchAudio>(true);
+                AssertCheck(audio != null, "Компонент WorkbenchAudio найден в сцене", ref passed, ref failed);
+                if (audio != null)
+                {
+                    SerializedObject sAudio = new SerializedObject(audio);
+                    AssertCheck(sAudio.FindProperty("successClip")?.objectReferenceValue != null &&
+                                sAudio.FindProperty("musicClip")?.objectReferenceValue != null,
+                        "WorkbenchAudio подключён к CC0 SFX и фоновой музыке", ref passed, ref failed);
+                }
 
                 if (strokeInput != null)
                 {

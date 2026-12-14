@@ -41,7 +41,10 @@ namespace RuneWorkbench.Editor
         {
             DataRoot + "/Recipes/amulet.asset",
             DataRoot + "/Recipes/torch.asset",
-            DataRoot + "/Recipes/ward.asset"
+            DataRoot + "/Recipes/ward.asset",
+            DataRoot + "/Recipes/elixir.asset",
+            DataRoot + "/Recipes/lantern.asset",
+            DataRoot + "/Recipes/crown.asset"
         };
 
         [MenuItem("Rune Workbench/Создать отладочный стенд")]
@@ -61,7 +64,7 @@ namespace RuneWorkbench.Editor
             balance.startingReputation = 3;
             balance.reputationLossPerFailure = 1;
             balance.finalCraftCurrencyThreshold = 100;
-            balance.ordersPerTier = 3;
+            balance.ordersPerTier = 2;
             balance.pauseBetweenOrders = 2f;
             EditorUtility.SetDirty(balance);
 
@@ -87,6 +90,12 @@ namespace RuneWorkbench.Editor
                 Need(eye, 2), Need(feather, 1));
             Recipe(RecipePaths[2], "ward", "Оберег странника", triangle, 1, 60f, 35,
                 Need(crystal, 2), Need(feather, 1), Need(mushroom, 1));
+            Recipe(RecipePaths[3], "elixir", "Эликсир прозрения", circle, 1, 65f, 30,
+                Need(eye, 2), Need(mushroom, 2), Need(crystal, 1));
+            Recipe(RecipePaths[4], "lantern", "Фонарь феникса", corner, 1, 60f, 32,
+                Need(feather, 2), Need(mushroom, 1), Need(crystal, 1));
+            Recipe(RecipePaths[5], "crown", "Венец рун", triangle, 2, 55f, 50,
+                Need(crystal, 2), Need(feather, 2), Need(eye, 1), Need(mushroom, 1));
 
             AssetDatabase.SaveAssets();
         }
@@ -190,9 +199,203 @@ namespace RuneWorkbench.Editor
             recipe.difficultyTier = tier;
             recipe.timeLimitSeconds = timeLimit;
             recipe.currencyReward = reward;
+            recipe.resultPrefab = GetOrCreateArtifactPrefab(id);
             recipe.ingredients.Clear();
             recipe.ingredients.AddRange(requirements);
             EditorUtility.SetDirty(recipe);
+        }
+
+        private static GameObject GetOrCreateArtifactPrefab(string recipeId)
+        {
+            const string artRoot = "Assets/_Project/Art/Artifacts";
+            const string prefabFolder = "Assets/_Project/Prefabs/Artifacts";
+            string modelPath = artRoot + "/ART_" + recipeId + ".fbx";
+
+            ModelImporter importer = AssetImporter.GetAtPath(modelPath) as ModelImporter;
+            if (importer != null)
+            {
+                bool needsReimport = importer.materialImportMode != ModelImporterMaterialImportMode.None ||
+                                     !importer.bakeAxisConversion || importer.importCameras ||
+                                     importer.importLights || importer.importAnimation;
+                if (needsReimport)
+                {
+                    importer.materialImportMode = ModelImporterMaterialImportMode.None;
+                    importer.bakeAxisConversion = true;
+                    importer.importCameras = false;
+                    importer.importLights = false;
+                    importer.importAnimation = false;
+                    importer.SaveAndReimport();
+                }
+            }
+
+            GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            if (model == null)
+            {
+                return null;
+            }
+
+            Material artifactMat = GetOrCreateArtifactMaterial(artRoot, recipeId);
+            if (artifactMat == null)
+            {
+                Material metalMat = GetOrCreateTrimMaterial(artRoot, "Metal");
+                Material propsMat = GetOrCreateTrimMaterial(artRoot, "Props");
+                Material furnitureMat = GetOrCreateTrimMaterial(artRoot, "Furniture");
+                artifactMat = recipeId == "elixir" ? propsMat : (recipeId == "ward" ? furnitureMat : metalMat);
+            }
+
+            GameObject root = new GameObject("ART_" + recipeId);
+            GameObject instance = (GameObject)PrefabUtility.InstantiatePrefab(model, root.transform);
+            instance.name = "Model";
+
+            Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Material[] shared = renderers[i].sharedMaterials;
+                for (int m = 0; m < shared.Length; m++)
+                {
+                    shared[m] = artifactMat;
+                }
+
+                renderers[i].sharedMaterials = shared;
+                renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderers[i].receiveShadows = false;
+            }
+
+            if (!AssetDatabase.IsValidFolder(prefabFolder))
+            {
+                AssetDatabase.CreateFolder("Assets/_Project/Prefabs", "Artifacts");
+            }
+
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, prefabFolder + "/ART_" + recipeId + ".prefab");
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
+        private static Material GetOrCreateArtifactMaterial(string artRoot, string recipeId)
+        {
+            Texture2D baseTex = LoadArtifactTexture(artRoot + "/Textures/T_ART_" + recipeId + "_BaseColor.png", isNormal: false);
+            if (baseTex == null)
+            {
+                return null;
+            }
+
+            Texture2D emisTex = LoadArtifactTexture(artRoot + "/Textures/T_ART_" + recipeId + "_Emission.png", isNormal: false);
+            string matPath = artRoot + "/M_ART_" + recipeId + ".mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+            {
+                return mat;
+            }
+
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.shader = shader;
+            }
+
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", baseTex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.35f);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.08f);
+
+            if (emisTex != null && mat.HasProperty("_EmissionMap"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetTexture("_EmissionMap", emisTex);
+                mat.SetColor("_EmissionColor", Color.white * 1.15f);
+            }
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+            }
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material GetOrCreateTrimMaterial(string artRoot, string trimName)
+        {
+            string matPath = artRoot + "/M_Trim_" + trimName + ".mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null)
+            {
+                return mat;
+            }
+
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.shader = shader;
+            }
+
+            Texture2D baseTex = LoadArtifactTexture(artRoot + "/Textures/T_Trim_" + trimName + "_BaseColor.png", isNormal: false);
+            Texture2D normalTex = LoadArtifactTexture(artRoot + "/Textures/T_Trim_" + trimName + "_Normal.png", isNormal: true);
+
+            if (baseTex != null && mat.HasProperty("_BaseMap"))
+            {
+                mat.SetTexture("_BaseMap", baseTex);
+            }
+            if (mat.HasProperty("_BaseColor"))
+            {
+                Color tint = trimName == "Metal" ? new Color(1f, 0.86f, 0.58f) : Color.white;
+                mat.SetColor("_BaseColor", tint);
+            }
+            if (normalTex != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.SetTexture("_BumpMap", normalTex);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            if (mat.HasProperty("_Smoothness"))
+            {
+                mat.SetFloat("_Smoothness", trimName == "Metal" ? 0.6f : 0.35f);
+            }
+            if (mat.HasProperty("_Metallic"))
+            {
+                mat.SetFloat("_Metallic", trimName == "Metal" ? 0.4f : 0.05f);
+            }
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", new Color(0.32f, 0.22f, 0.08f));
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Texture2D LoadArtifactTexture(string path, bool isNormal)
+        {
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer != null)
+            {
+                bool desiredMip = isNormal;
+                bool changed = importer.maxTextureSize != 512 ||
+                               importer.mipmapEnabled != desiredMip ||
+                               (isNormal && importer.textureType != TextureImporterType.NormalMap);
+                if (changed)
+                {
+                    importer.maxTextureSize = 512;
+                    importer.mipmapEnabled = desiredMip;
+                    if (isNormal)
+                    {
+                        importer.textureType = TextureImporterType.NormalMap;
+                    }
+                    importer.SaveAndReimport();
+                }
+            }
+
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
         private static IngredientRequirement Need(IngredientData ingredient, int count)

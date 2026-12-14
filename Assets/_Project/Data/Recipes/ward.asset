@@ -23,7 +23,7 @@ MonoBehaviour:
     count: 1
   requiredRune: {fileID: 11400000, guid: 4db8a3edbc6e7fe40ac5cdd1d04d2881, type: 2}
   resultIcon: {fileID: 0}
-  resultPrefab: {fileID: 0}
+  resultPrefab: {fileID: 4048845593739493899, guid: 7df47765b7486e448aa47b77a968277e, type: 3}
   timeLimitSeconds: 60
   currencyReward: 35
   difficultyTier: 1

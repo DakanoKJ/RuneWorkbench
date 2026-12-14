@@ -21,7 +21,7 @@ MonoBehaviour:
     count: 1
   requiredRune: {fileID: 11400000, guid: ce93122b418975d4f8460c1d55448a8d, type: 2}
   resultIcon: {fileID: 0}
-  resultPrefab: {fileID: 0}
+  resultPrefab: {fileID: 1674843035745106878, guid: da654174bfc886e438f9864431b23556, type: 3}
   timeLimitSeconds: 75
   currencyReward: 20
   difficultyTier: 0

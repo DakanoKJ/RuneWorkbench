@@ -52,6 +52,7 @@ namespace RuneWorkbench.Editor
 
                 renderers[i].sharedMaterials = shared;
                 renderers[i].shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderers[i].receiveShadows = false;
             }
 
             EnsureFolder(PrefabFolder);
@@ -142,11 +143,12 @@ namespace RuneWorkbench.Editor
                 return null;
             }
 
-            // Предметы маленькие и всегда близко — 512 хватает с запасом,
-            // а память шлема не резиновая.
-            if (importer.maxTextureSize != 512)
+            // Палитровые текстуры 512x64 не нуждаются в мипмапах: отключение мипмапов
+            // убирает замыливание цветов и экономит 33% видеопамяти на Quest 3.
+            if (importer.maxTextureSize != 512 || importer.mipmapEnabled)
             {
                 importer.maxTextureSize = 512;
+                importer.mipmapEnabled = false;
                 importer.SaveAndReimport();
             }
 

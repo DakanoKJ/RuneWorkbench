@@ -66,5 +66,36 @@ namespace RuneWorkbench.Tests
             Assert.That(_session.Score.IsGameOver, Is.True);
             Assert.That(_session.Orders.IsRunning, Is.False, "После Game Over выдача заказов должна прекратиться");
         }
+
+        [Test]
+        public void Restart_СбрасываетВалютуРепутациюПрогрессиюИНачинаетНовыйЗаказ()
+        {
+            RuneData rune = _assets.Rune("rune");
+            RecipeData recipe = _assets.Recipe("recipe", rune, timeLimit: 10f, reward: 25);
+            GameBalanceData balance = _assets.Balance(reputation: 2, startingCurrency: 30);
+
+            _session.Configure(balance, new[] { recipe }, new[] { rune });
+            _session.Begin();
+
+            _session.SubmitCraft(rune, new IngredientData[0]);
+            Assert.That(_session.Orders.CompletedOrders, Is.EqualTo(1));
+            Assert.That(_session.Score.Currency, Is.EqualTo(55));
+
+            _session.Score.ApplyFailure();
+            Assert.That(_session.Score.Reputation, Is.EqualTo(1));
+
+            bool restartedFired = false;
+            _session.Restarted += () => restartedFired = true;
+
+            _session.Restart();
+
+            Assert.That(restartedFired, Is.True, "Событие Restarted должно срабатывать");
+            Assert.That(_session.Score.Currency, Is.EqualTo(30));
+            Assert.That(_session.Score.Reputation, Is.EqualTo(2));
+            Assert.That(_session.Score.IsGameOver, Is.False);
+            Assert.That(_session.Orders.CompletedOrders, Is.EqualTo(0));
+            Assert.That(_session.Orders.IsRunning, Is.True);
+            Assert.That(_session.Orders.Current, Is.Not.Null, "После рестарта сразу должен выдать первый заказ");
+        }
     }
 }

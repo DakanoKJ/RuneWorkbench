@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5ef12422678cc9848abd5e586e8ab7b0, type: 3}
+  m_Name: lantern
+  m_EditorClassIdentifier: RuneWorkbench.Core::RuneWorkbench.Core.Data.RecipeData
+  id: lantern
+  displayName: "\u0424\u043E\u043D\u0430\u0440\u044C \u0444\u0435\u043D\u0438\u043A\u0441\u0430"
+  ingredients:
+  - ingredient: {fileID: 11400000, guid: 6b049ea00ea487746ad6419964fec7bd, type: 2}
+    count: 2
+  - ingredient: {fileID: 11400000, guid: b7220d6178f314541ac202c9fb7948da, type: 2}
+    count: 1
+  - ingredient: {fileID: 11400000, guid: 1851bc825d217b546b539abf743a29d0, type: 2}
+    count: 1
+  requiredRune: {fileID: 11400000, guid: ce93122b418975d4f8460c1d55448a8d, type: 2}
+  resultIcon: {fileID: 0}
+  resultPrefab: {fileID: 866700472318081067, guid: bcda9e8c07c257c4a94e794e8b575595, type: 3}
+  timeLimitSeconds: 60
+  currencyReward: 32
+  difficultyTier: 1
